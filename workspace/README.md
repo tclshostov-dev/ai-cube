@@ -1,29 +1,27 @@
-# KHETRA Shared Workspace
+# KHETRA HQ — рабочее пространство
 
-This directory is the durable, version-controlled working room for the KHETRA project.
+KHETRA HQ организован как восемь специализированных комнат с единым диспетчером и общими правилами передачи работ.
 
-It is a shared project workspace in GitHub, not a live execution sandbox, private model memory, or a separate 1 GB server. It stores reviewed documents, reusable instructions, experiments, and decision records.
+## Навигация
+- [Визуальная карта и куб комнат](ROOM-MAP.md)
+- [Протокол входов и выходов](ROOM-PROTOCOL.md)
+- [Реестр задач и передач](registry/README.md)
+- [Общая библиотека](library/README.md)
+- [Общая песочница](sandbox/README.md)
+- [Журнал работ](logs/README.md)
 
-## Areas
+## Комнаты
+- [Архитектура](rooms/01-architecture/README.md) — Системные границы, технические решения, ADR и развитие KHETRA.
+- [Лаборатория](rooms/02-laboratory/README.md) — Гипотезы, эксперименты, прототипы и проверка новых подходов.
+- [Разработка](rooms/03-development/README.md) — Программный код, приложения, интеграции и техническая реализация.
+- [Аналитика](rooms/04-analytics/README.md) — Рынки, конкуренты, спрос, продуктовые метрики и данные.
+- [Экономика](rooms/05-economics/README.md) — Бюджеты, доходы, расходы, unit-экономика и окупаемость.
+- [Библиотека](rooms/06-library/README.md) — Проверенные знания, документы, шаблоны, инструкции и источники.
+- [Контроль](rooms/07-control/README.md) — Независимая проверка, качество, безопасность и готовность к выпуску.
+- [Операционная](rooms/08-operations/README.md) — Планирование, очереди задач, исполнение, статусы и передача работ.
 
-- `library/` — stable knowledge, references, reusable templates, and approved project materials.
-- `sandbox/` — isolated-by-convention experiments, prototypes, and test notes. Experimental work must not be treated as production.
-- `decisions/` — accepted decisions and their rationale.
-- `logs/` — concise work records and checkpoints.
+## Память и хранение
+Комнаты — логические рабочие пространства в одном GitHub-репозитории. Папки не получают собственный физический лимит 1 ГБ автоматически. На этом этапе квоты не выделены: сначала измеряем объёмы и выбираем отдельное хранилище при необходимости. GitHub хранит версии файлов; это не оперативная память модели и не изолированная среда исполнения.
 
-## Rules
-
-1. Do not store passwords, API keys, access tokens, private credentials, or sensitive personal data.
-2. Do not treat an experiment as approved production functionality.
-3. Every experiment should state its purpose, status, risks, and next step.
-4. Promote useful sandbox results into the library only after review.
-5. Keep files small and focused; link to large external artifacts rather than committing archives or datasets.
-6. Do not deploy, publish, spend money, delete data, or change permissions without explicit user approval.
-
-## Status labels
-
-- `idea` — proposed, not tested.
-- `experiment` — being tested.
-- `review` — awaiting independent review.
-- `approved` — accepted for reuse.
-- `archived` — retained for history, not active.
+## Статус
+Структура комнат и документация создаются поэтапно. Создание папки не означает, что соответствующий агент или автоматизация уже запущены.
