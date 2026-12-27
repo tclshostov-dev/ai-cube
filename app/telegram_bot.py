@@ -46,8 +46,9 @@ def split_telegram_message(message: str, limit: int = 4096) -> list[str]:
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.message:
         await update.message.reply_text(
-            "Здравствуйте! Я Beauty Compass. Отправьте фото косметики, "
-            "состав или напишите, что хотите подобрать."
+            "Здравствуйте! Я Beauty Compass. Сейчас доступен текстовый режим: "
+            "напишите вопрос или вставьте состав косметического средства. "
+            "Отправка и анализ фотографий пока не подключены."
         )
 
 
