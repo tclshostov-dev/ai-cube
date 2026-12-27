@@ -35,4 +35,19 @@ flowchart TB
 | Контроль | Замечания и вердикт | Разработка, операционная |
 | Операционная | Статусы и действия | Диспетчер, владелец |
 
-Это целевая карта. Автоматическая маршрутизация появится только после разработки диспетчера.
+
+## Product and production directions
+
+These are not additional rooms or separate cubes. All directions use the same eight KHETRA rooms and shared dispatcher.
+
+| Direction | Purpose | Main rooms |
+|---|---|---|
+| MEDIA STUDIO | Video and visual content | Laboratory, Analytics, Development, Control, Operations, Library |
+| BOT FACTORY | Design and maintenance of bots | Architecture, Development, Control, Operations |
+| BEAUTY COMPASS | Cosmetics assistant — separate product/pilot | Analytics, Economics, Development, Control |
+| SALES | Sales and business analytics | Analytics, Economics, Operations |
+| OPENERS | Separate creative universe | Library, Laboratory, MEDIA STUDIO with isolated project context |
+
+OPENERS and SaniaFilm materials must remain in separate project spaces. Shared production templates may be reused without transferring canon, characters, or assets.
+
+This is a target map. Automatic routing will exist only after the dispatcher is implemented.
