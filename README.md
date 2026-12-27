@@ -8,6 +8,8 @@ This repository currently contains the documentation foundation. Documentation d
 ## Start here
 - [Repository working rules](AGENTS.md)
 - [Codex integration architecture](docs/architecture/codex-integration.md)
+- [MEDIA STUDIO architecture](docs/architecture/media-studio.md)
+- [Model Gateway and ProxyAPI](docs/architecture/model-gateway-proxyapi.md)
 - [KHETRA HQ workspace](workspace/README.md)
 - [Room map](workspace/ROOM-MAP.md)
 - [Room handoff protocol](workspace/ROOM-PROTOCOL.md)
