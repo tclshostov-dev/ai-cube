@@ -22,3 +22,48 @@ def test_chat_requires_proxyapi_key(monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ProxyAPI key is not configured"
+
+
+def test_chat_returns_mocked_ai_reply(monkeypatch):
+    import httpx
+
+    class MockResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": "Hello from mocked AI",
+                        }
+                    }
+                ]
+            }
+
+    class MockAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, url, headers, json):
+            assert url == "https://api.proxyapi.ru/v1/chat/completions"
+            assert headers["Authorization"] == "Bearer test-key"
+            assert json["model"] == "openai/gpt-5.4-mini"
+            assert json["messages"][0]["content"] == "Hello"
+            return MockResponse()
+
+    monkeypatch.setenv("PROXYAPI_KEY", "test-key")
+    monkeypatch.setenv("PROXYAPI_MODEL", "openai/gpt-5.4-mini")
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    response = client.post("/api/chat", json={"message": "Hello"})
+
+    assert response.status_code == 200
+    assert response.json() == {"reply": "Hello from mocked AI"}
