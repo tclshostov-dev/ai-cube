@@ -50,4 +50,6 @@ These are not additional rooms or separate cubes. All directions use the same ei
 
 OPENERS and SaniaFilm materials must remain in separate project spaces. Shared production templates may be reused without transferring canon, characters, or assets.
 
-This is a target map. Automatic routing will exist only after the dispatcher is implemented.
+## Runtime status
+
+The eight-room registry is implemented in `app/rooms.py`. `GET /api/rooms` returns the room catalog; `POST /api/dispatch` suggests one room using simple keyword rules. This is advisory routing only: it does not launch agents, move tasks between rooms, or execute work automatically. The eight rooms remain logical workspaces in one KHETRA system, not separate servers, databases, or independent cubes.
