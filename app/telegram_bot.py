@@ -3,6 +3,7 @@
 Required environment:
 - TELEGRAM_BOT_TOKEN: token from BotFather
 - KHETRA_API_URL: base URL of the KHETRA API, e.g. https://example.com
+- KHETRA_API_TOKEN: optional shared secret; set only after configuring the same value on the API
 """
 
 import logging
@@ -67,11 +68,17 @@ async def handle_message(
         logger.error("KHETRA_API_URL is not configured")
         return
 
+    headers = {}
+    api_token = os.getenv("KHETRA_API_TOKEN")
+    if api_token:
+        headers["Authorization"] = f"Bearer {api_token}"
+
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
             response = await client.post(
                 f"{api_url}/api/chat",
                 json={"message": update.message.text},
+                headers=headers,
             )
             response.raise_for_status()
             reply = response.json()["reply"]
