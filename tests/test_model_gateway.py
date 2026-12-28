@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 
@@ -15,8 +17,7 @@ class MockResponse:
         }
 
 
-@pytest.mark.asyncio
-async def test_proxyapi_adapter_normalizes_success(monkeypatch):
+def test_proxyapi_adapter_normalizes_success(monkeypatch):
     class MockAsyncClient:
         def __init__(self, *args, **kwargs):
             assert kwargs["timeout"] == 7
@@ -35,9 +36,9 @@ async def test_proxyapi_adapter_normalizes_success(monkeypatch):
 
     monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
     gateway = ModelGateway(ProxyAPIProvider("mock-key"))
-    result = await gateway.complete(
+    result = asyncio.run(gateway.complete(
         GatewayRequest(message="hello", model="vendor/model", timeout_seconds=7)
-    )
+    ))
 
     assert result.text == "Gateway reply"
     assert result.provider == "proxyapi"
@@ -46,8 +47,7 @@ async def test_proxyapi_adapter_normalizes_success(monkeypatch):
     assert result.latency_ms >= 0
 
 
-@pytest.mark.asyncio
-async def test_proxyapi_adapter_rejects_invalid_provider_payload(monkeypatch):
+def test_proxyapi_adapter_rejects_invalid_provider_payload(monkeypatch):
     class InvalidResponse:
         def raise_for_status(self):
             return None
@@ -72,15 +72,14 @@ async def test_proxyapi_adapter_rejects_invalid_provider_payload(monkeypatch):
     provider = ProxyAPIProvider("mock-key")
 
     with pytest.raises(GatewayError) as error:
-        await provider.complete(
+        asyncio.run(provider.complete(
             GatewayRequest(message="hello", model="vendor/model", timeout_seconds=5)
-        )
+        ))
 
     assert error.value.code == "invalid_response"
 
 
-@pytest.mark.asyncio
-async def test_proxyapi_adapter_normalizes_timeout(monkeypatch):
+def test_proxyapi_adapter_normalizes_timeout(monkeypatch):
     class MockAsyncClient:
         def __init__(self, *args, **kwargs):
             pass
@@ -98,8 +97,8 @@ async def test_proxyapi_adapter_normalizes_timeout(monkeypatch):
     provider = ProxyAPIProvider("mock-key")
 
     with pytest.raises(GatewayError) as error:
-        await provider.complete(
+        asyncio.run(provider.complete(
             GatewayRequest(message="hello", model="vendor/model", timeout_seconds=1)
-        )
+        ))
 
     assert error.value.code == "timeout"
