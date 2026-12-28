@@ -6,23 +6,32 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyAPIProvider
+from app.rooms import list_rooms, suggest_room
 
-app = FastAPI(
-    title="KHETRA API",
-    version="0.3.0",
-)
+app = FastAPI(title="KHETRA API", version="0.4.0")
 
 
 class ChatRequest(BaseModel):
     message: str = Field(min_length=1, max_length=12000)
 
 
+class DispatchRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=4000)
+
+
 @app.get("/health")
 async def health():
-    return {
-        "status": "ok",
-        "service": "KHETRA",
-    }
+    return {"status": "ok", "service": "KHETRA"}
+
+
+@app.get("/api/rooms")
+async def rooms():
+    return {"dispatcher": "KHETRA HQ", "room_count": 8, "rooms": list_rooms()}
+
+
+@app.post("/api/dispatch")
+async def dispatch(request: DispatchRequest):
+    return suggest_room(request.task)
 
 
 @app.post("/api/chat")
@@ -32,23 +41,16 @@ async def chat(
 ):
     settings = Settings.from_env()
 
-    # Optional shared-secret protection for private deployments.
     if settings.internal_api_token:
         expected = f"Bearer {settings.internal_api_token}"
         if not authorization or not secrets.compare_digest(authorization, expected):
             raise HTTPException(status_code=401, detail="Unauthorized")
 
     if not settings.proxyapi_key:
-        raise HTTPException(
-            status_code=503,
-            detail="ProxyAPI key is not configured",
-        )
+        raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
 
     if len(request.message) > settings.max_message_chars:
-        raise HTTPException(
-            status_code=413,
-            detail="Message exceeds configured size limit",
-        )
+        raise HTTPException(status_code=413, detail="Message exceeds configured size limit")
 
     gateway = ModelGateway(ProxyAPIProvider(settings.proxyapi_key))
     try:
