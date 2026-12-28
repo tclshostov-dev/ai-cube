@@ -17,11 +17,70 @@ def test_health_endpoint():
 
 def test_chat_requires_proxyapi_key(monkeypatch):
     monkeypatch.delenv("PROXYAPI_KEY", raising=False)
+    monkeypatch.delenv("KHETRA_API_TOKEN", raising=False)
 
     response = client.post("/api/chat", json={"message": "Hello"})
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ProxyAPI key is not configured"
+
+
+def test_internal_api_token_is_enforced(monkeypatch):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+    monkeypatch.setenv("PROXYAPI_KEY", "proxy-test-key")
+
+    response = client.post("/api/chat", json={"message": "Hello"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Unauthorized"
+
+
+def test_internal_api_token_allows_authorized_request(monkeypatch):
+    import httpx
+
+    class MockResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"choices": [{"message": {"content": "Authorized"}}]}
+
+    class MockAsyncClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, traceback):
+            return False
+
+        async def post(self, url, headers, json):
+            assert headers["Authorization"] == "Bearer proxy-test-key"
+            return MockResponse()
+
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+    monkeypatch.setenv("PROXYAPI_KEY", "proxy-test-key")
+    monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
+
+    response = client.post(
+        "/api/chat",
+        json={"message": "Hello"},
+        headers={"Authorization": "Bearer internal-test-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"reply": "Authorized"}
+
+
+def test_chat_rejects_empty_message():
+    response = client.post("/api/chat", json={"message": ""})
+    assert response.status_code == 422
+
+
+def test_chat_rejects_message_over_schema_limit():
+    response = client.post("/api/chat", json={"message": "x" * 12001})
+    assert response.status_code == 422
 
 
 def test_chat_returns_mocked_ai_reply(monkeypatch):
@@ -61,6 +120,7 @@ def test_chat_returns_mocked_ai_reply(monkeypatch):
 
     monkeypatch.setenv("PROXYAPI_KEY", "test-key")
     monkeypatch.setenv("PROXYAPI_MODEL", "openai/gpt-5.4-mini")
+    monkeypatch.delenv("KHETRA_API_TOKEN", raising=False)
     monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
 
     response = client.post("/api/chat", json={"message": "Hello"})
