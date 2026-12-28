@@ -1,15 +1,15 @@
 """HTTP entry point for the KHETRA modular monolith."""
 import secrets
 
-import httpx
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
 from app.config import Settings
+from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyAPIProvider
 
 app = FastAPI(
     title="KHETRA API",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 
@@ -33,7 +33,6 @@ async def chat(
     settings = Settings.from_env()
 
     # Optional shared-secret protection for private deployments.
-    # When configured, callers must send Authorization: Bearer <token>.
     if settings.internal_api_token:
         expected = f"Bearer {settings.internal_api_token}"
         if not authorization or not secrets.compare_digest(authorization, expected):
@@ -51,41 +50,18 @@ async def chat(
             detail="Message exceeds configured size limit",
         )
 
+    gateway = ModelGateway(ProxyAPIProvider(settings.proxyapi_key))
     try:
-        async with httpx.AsyncClient(
-            timeout=settings.proxyapi_timeout_seconds
-        ) as client:
-            response = await client.post(
-                "https://api.proxyapi.ru/v1/chat/completions",
-                headers={
-                    "Authorization": f"Bearer {settings.proxyapi_key}",
-                    "Content-Type": "application/json",
-                },
-                json={
-                    "model": settings.proxyapi_model,
-                    "messages": [
-                        {
-                            "role": "user",
-                            "content": request.message,
-                        }
-                    ],
-                },
+        result = await gateway.complete(
+            GatewayRequest(
+                message=request.message,
+                model=settings.proxyapi_model,
+                timeout_seconds=settings.proxyapi_timeout_seconds,
             )
-
-        response.raise_for_status()
-        data = response.json()
-        content = data["choices"][0]["message"]["content"]
-        if not isinstance(content, str):
-            raise ValueError("AI response content is not text")
-        return {"reply": content}
-
-    except httpx.HTTPStatusError:
-        raise HTTPException(
-            status_code=502,
-            detail="ProxyAPI returned an error",
         )
-    except (httpx.RequestError, KeyError, IndexError, ValueError):
+        return {"reply": result.text}
+    except GatewayError as exc:
         raise HTTPException(
             status_code=502,
             detail="Could not get a valid response from AI",
-        )
+        ) from exc
