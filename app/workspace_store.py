@@ -71,8 +71,29 @@ def initialize_store() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_tasks_project_created
                 ON tasks(project_id, created_at);
+            CREATE TABLE IF NOT EXISTS task_events (
+                id TEXT PRIMARY KEY,
+                task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE RESTRICT,
+                event_type TEXT NOT NULL CHECK (event_type IN ('task_created', 'status_changed')),
+                from_status TEXT,
+                to_status TEXT,
+                created_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_task_events_task_created
+                ON task_events(task_id, created_at, id);
             """
         )
+
+
+def _insert_task_event(connection: sqlite3.Connection, task_id: str,
+                       event_type: str, from_status: str | None,
+                       to_status: str | None, created_at: str) -> None:
+    connection.execute(
+        """INSERT INTO task_events
+        (id, task_id, event_type, from_status, to_status, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)""",
+        (str(uuid4()), task_id, event_type, from_status, to_status, created_at),
+    )
 
 
 def create_project(name: str, description: str = "") -> dict:
@@ -82,7 +103,7 @@ def create_project(name: str, description: str = "") -> dict:
         "id": str(uuid4()), "name": name, "description": description,
         "status": "active", "created_at": now, "updated_at": now,
     }
-    with _connect() as connection:
+    with _connection() as connection:
         connection.execute(
             "INSERT INTO projects (id, name, description, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
             tuple(record.values()),
@@ -92,7 +113,7 @@ def create_project(name: str, description: str = "") -> dict:
 
 def list_projects() -> list[dict]:
     initialize_store()
-    with _connect() as connection:
+    with _connection() as connection:
         rows = connection.execute(
             "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY created_at DESC"
         ).fetchall()
@@ -101,7 +122,7 @@ def list_projects() -> list[dict]:
 
 def get_project(project_id: str) -> dict | None:
     initialize_store()
-    with _connect() as connection:
+    with _connection() as connection:
         row = connection.execute(
             "SELECT id, name, description, status, created_at, updated_at FROM projects WHERE id = ?",
             (project_id,),
@@ -117,7 +138,7 @@ def create_task(project_id: str, title: str, description: str = "", priority: st
         "description": description, "status": "backlog", "priority": priority,
         "assigned_room": None, "created_at": now, "updated_at": now,
     }
-    with _connect() as connection:
+    with _connection() as connection:
         exists = connection.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone()
         if not exists:
             return None
@@ -127,12 +148,13 @@ def create_task(project_id: str, title: str, description: str = "", priority: st
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             tuple(record.values()),
         )
+        _insert_task_event(connection, record["id"], "task_created", None, "backlog", now)
     return record
 
 
 def list_tasks(project_id: str) -> list[dict]:
     initialize_store()
-    with _connect() as connection:
+    with _connection() as connection:
         rows = connection.execute(
             """SELECT id, project_id, title, description, status, priority, assigned_room, created_at, updated_at
             FROM tasks WHERE project_id = ? ORDER BY created_at DESC""",
@@ -144,16 +166,41 @@ def list_tasks(project_id: str) -> list[dict]:
 def update_task_status(task_id: str, status: str) -> dict | None:
     initialize_store()
     now = _now()
-    with _connect() as connection:
-        cursor = connection.execute(
-            "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?",
-            (status, now, task_id),
-        )
-        if cursor.rowcount != 1:
-            return None
+    with _connection() as connection:
         row = connection.execute(
+            "SELECT status FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if row is None:
+            return None
+        previous_status = row["status"]
+        if previous_status != status:
+            connection.execute(
+                "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?",
+                (status, now, task_id),
+            )
+            _insert_task_event(
+                connection, task_id, "status_changed", previous_status, status, now
+            )
+        updated = connection.execute(
             """SELECT id, project_id, title, description, status, priority, assigned_room, created_at, updated_at
             FROM tasks WHERE id = ?""",
             (task_id,),
         ).fetchone()
-    return dict(row) if row else None
+    return dict(updated) if updated else None
+
+
+def list_task_events(task_id: str) -> list[dict] | None:
+    """Return chronological task history; None means the task does not exist."""
+    initialize_store()
+    with _connection() as connection:
+        exists = connection.execute(
+            "SELECT 1 FROM tasks WHERE id = ?", (task_id,)
+        ).fetchone()
+        if not exists:
+            return None
+        rows = connection.execute(
+            """SELECT id, task_id, event_type, from_status, to_status, created_at
+            FROM task_events WHERE task_id = ? ORDER BY created_at ASC, id ASC""",
+            (task_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
