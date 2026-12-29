@@ -49,6 +49,13 @@ def test_project_and_task_lifecycle_persists(monkeypatch, tmp_path):
     assert listed_tasks.status_code == 200
     assert listed_tasks.json()["tasks"][0]["status"] == "in_progress"
 
+    history = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS)
+    assert history.status_code == 200
+    events = history.json()["events"]
+    assert [event["event_type"] for event in events] == ["task_created", "status_changed"]
+    assert events[1]["from_status"] == "backlog"
+    assert events[1]["to_status"] == "in_progress"
+
 
 def test_project_and_task_routes_require_authentication(monkeypatch, tmp_path):
     configure_test_store(monkeypatch, tmp_path)
@@ -86,3 +93,42 @@ def test_invalid_task_status_is_rejected(monkeypatch, tmp_path):
     )
 
     assert response.status_code == 422
+
+
+def test_task_event_history_requires_authentication(monkeypatch, tmp_path):
+    configure_test_store(monkeypatch, tmp_path)
+
+    response = client.get("/api/tasks/unknown/events")
+
+    assert response.status_code == 401
+
+
+def test_task_event_history_returns_404_for_unknown_task(monkeypatch, tmp_path):
+    configure_test_store(monkeypatch, tmp_path)
+
+    response = client.get("/api/tasks/unknown/events", headers=HEADERS)
+
+    assert response.status_code == 404
+
+
+def test_repeating_same_status_does_not_create_duplicate_event(monkeypatch, tmp_path):
+    configure_test_store(monkeypatch, tmp_path)
+    project = client.post("/api/projects", headers=HEADERS, json={"name": "Тест"}).json()
+    task = client.post(
+        f"/api/projects/{project['id']}/tasks",
+        headers=HEADERS,
+        json={"title": "Без дублей"},
+    ).json()
+
+    for _ in range(2):
+        response = client.patch(
+            f"/api/tasks/{task['id']}/status",
+            headers=HEADERS,
+            json={"status": "ready"},
+        )
+        assert response.status_code == 200
+
+    events = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS).json()["events"]
+    assert len(events) == 2
+    assert events[-1]["from_status"] == "backlog"
+    assert events[-1]["to_status"] == "ready"
