@@ -1,0 +1,147 @@
+"""Small persistent project/task store for the single-instance KHETRA MVP.
+
+Uses SQLite from the Python standard library. Keep this module behind the
+service/API boundary so the storage engine can be replaced without changing
+clients. This is not a multi-replica database setup.
+"""
+import os
+import sqlite3
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _database_path() -> Path:
+    configured = os.getenv("KHETRA_DB_PATH", "data/khetra.sqlite3")
+    path = Path(configured)
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _connect() -> sqlite3.Connection:
+    connection = sqlite3.connect(_database_path(), timeout=10)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def initialize_store() -> None:
+    """Create the MVP schema idempotently."""
+    with _connect() as connection:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS projects (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'active'
+                    CHECK (status IN ('active', 'paused', 'archived')),
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS tasks (
+                id TEXT PRIMARY KEY,
+                project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT,
+                title TEXT NOT NULL,
+                description TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'backlog'
+                    CHECK (status IN ('backlog', 'ready', 'in_progress', 'blocked', 'review', 'done', 'cancelled')),
+                priority TEXT NOT NULL DEFAULT 'normal'
+                    CHECK (priority IN ('low', 'normal', 'high', 'urgent')),
+                assigned_room TEXT,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tasks_project_created
+                ON tasks(project_id, created_at);
+            """
+        )
+
+
+def create_project(name: str, description: str = "") -> dict:
+    now = _now()
+    record = {
+        "id": str(uuid4()), "name": name, "description": description,
+        "status": "active", "created_at": now, "updated_at": now,
+    }
+    with _connect() as connection:
+        connection.execute(
+            "INSERT INTO projects (id, name, description, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            tuple(record.values()),
+        )
+    return record
+
+
+def list_projects() -> list[dict]:
+    initialize_store()
+    with _connect() as connection:
+        rows = connection.execute(
+            "SELECT id, name, description, status, created_at, updated_at FROM projects ORDER BY created_at DESC"
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def get_project(project_id: str) -> dict | None:
+    initialize_store()
+    with _connect() as connection:
+        row = connection.execute(
+            "SELECT id, name, description, status, created_at, updated_at FROM projects WHERE id = ?",
+            (project_id,),
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def create_task(project_id: str, title: str, description: str = "", priority: str = "normal") -> dict | None:
+    initialize_store()
+    now = _now()
+    record = {
+        "id": str(uuid4()), "project_id": project_id, "title": title,
+        "description": description, "status": "backlog", "priority": priority,
+        "assigned_room": None, "created_at": now, "updated_at": now,
+    }
+    with _connect() as connection:
+        exists = connection.execute("SELECT 1 FROM projects WHERE id = ?", (project_id,)).fetchone()
+        if not exists:
+            return None
+        connection.execute(
+            """INSERT INTO tasks
+            (id, project_id, title, description, status, priority, assigned_room, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            tuple(record.values()),
+        )
+    return record
+
+
+def list_tasks(project_id: str) -> list[dict]:
+    initialize_store()
+    with _connect() as connection:
+        rows = connection.execute(
+            """SELECT id, project_id, title, description, status, priority, assigned_room, created_at, updated_at
+            FROM tasks WHERE project_id = ? ORDER BY created_at DESC""",
+            (project_id,),
+        ).fetchall()
+    return [dict(row) for row in rows]
+
+
+def update_task_status(task_id: str, status: str) -> dict | None:
+    initialize_store()
+    now = _now()
+    with _connect() as connection:
+        cursor = connection.execute(
+            "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ?",
+            (status, now, task_id),
+        )
+        if cursor.rowcount != 1:
+            return None
+        row = connection.execute(
+            """SELECT id, project_id, title, description, status, priority, assigned_room, created_at, updated_at
+            FROM tasks WHERE id = ?""",
+            (task_id,),
+        ).fetchone()
+    return dict(row) if row else None
