@@ -10,7 +10,7 @@ from app.rooms import list_rooms, suggest_room
 from app.workspace_models import ProjectCreate, TaskCreate, TaskStatusUpdate
 from app import workspace_store
 
-app = FastAPI(title="KHETRA API", version="0.6.0")
+app = FastAPI(title="KHETRA API", version="0.7.0")
 
 
 class ChatRequest(BaseModel):
@@ -22,7 +22,6 @@ class DispatchRequest(BaseModel):
 
 
 def require_internal_api_token(authorization: str | None) -> Settings:
-    """Fail closed when the private API token is missing or does not match."""
     settings = Settings.from_env()
     if not settings.internal_api_token:
         raise HTTPException(status_code=503, detail="API authentication is not configured")
@@ -34,7 +33,6 @@ def require_internal_api_token(authorization: str | None) -> Settings:
 
 @app.get("/health")
 async def health():
-    # Minimal liveness endpoint; never expose configuration or secrets here.
     return {"status": "ok", "service": "KHETRA"}
 
 
@@ -91,7 +89,12 @@ def tasks(project_id: str, authorization: str | None = Header(default=None)):
 @app.patch("/api/tasks/{task_id}/status")
 def update_task_status(task_id: str, request: TaskStatusUpdate, authorization: str | None = Header(default=None)):
     require_internal_api_token(authorization)
-    result = workspace_store.update_task_status(task_id, request.status)
+    try:
+        result = workspace_store.update_task_status(task_id, request.status, source="api")
+    except workspace_store.InvalidTaskTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except workspace_store.ConcurrentTaskUpdate as exc:
+        raise HTTPException(status_code=409, detail="Task changed concurrently; reload and retry") from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return result
@@ -116,7 +119,8 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     gateway = ModelGateway(ProxyAPIProvider(settings.proxyapi_key))
     try:
         result = await gateway.complete(
-            GatewayRequest(message=request.message, model=settings.proxyapi_model, timeout_seconds=settings.proxyapi_timeout_seconds)
+            GatewayRequest(message=request.message, model=settings.proxyapi_model,
+                           timeout_seconds=settings.proxyapi_timeout_seconds)
         )
         return {"reply": result.text}
     except GatewayError as exc:
