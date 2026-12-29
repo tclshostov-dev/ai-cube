@@ -83,7 +83,7 @@ def test_dispatch_accepts_valid_internal_api_token(monkeypatch):
 
     response = client.post(
         "/api/dispatch",
-        json={"task": "Проведи анализ экономики"},
+        json={"task": "Рассчитай бюджет и себестоимость проекта"},
         headers=auth_headers(),
     )
 
