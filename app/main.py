@@ -37,12 +37,13 @@ def require_internal_api_token(authorization: str | None) -> Settings:
 
 @app.get("/health")
 async def health():
+    # Minimal liveness endpoint; never expose configuration or secrets here.
     return {"status": "ok", "service": "KHETRA"}
 
 
 @app.get("/api/rooms")
-async def rooms():
-    # Read-only room metadata; no user data or model execution is exposed here.
+async def rooms(authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
     return {"dispatcher": "KHETRA HQ", "room_count": 8, "rooms": list_rooms()}
 
 
