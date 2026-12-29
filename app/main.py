@@ -10,7 +10,7 @@ from app.rooms import list_rooms, suggest_room
 from app.workspace_models import ProjectCreate, TaskCreate, TaskStatusUpdate
 from app import workspace_store
 
-app = FastAPI(title="KHETRA API", version="0.5.0")
+app = FastAPI(title="KHETRA API", version="0.6.0")
 
 
 class ChatRequest(BaseModel):
@@ -95,6 +95,15 @@ def update_task_status(task_id: str, request: TaskStatusUpdate, authorization: s
     if result is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return result
+
+
+@app.get("/api/tasks/{task_id}/events")
+def task_events(task_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    result = workspace_store.list_task_events(task_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"events": result}
 
 
 @app.post("/api/chat")
