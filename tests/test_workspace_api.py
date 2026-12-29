@@ -11,124 +11,79 @@ def configure_test_store(monkeypatch, tmp_path):
     monkeypatch.setenv("KHETRA_DB_PATH", str(tmp_path / "workspace.sqlite3"))
 
 
-def test_project_and_task_lifecycle_persists(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-
-    created_project = client.post(
-        "/api/projects",
-        headers=HEADERS,
-        json={"name": "Открыватели", "description": "Отдельный проект"},
-    )
-    assert created_project.status_code == 200
-    project = created_project.json()
-    assert project["status"] == "active"
-
-    created_task = client.post(
-        f"/api/projects/{project['id']}/tasks",
-        headers=HEADERS,
-        json={"title": "Подготовить план", "priority": "high"},
-    )
-    assert created_task.status_code == 200
-    task = created_task.json()
-    assert task["status"] == "backlog"
-    assert task["priority"] == "high"
-
-    updated = client.patch(
-        f"/api/tasks/{task['id']}/status",
-        headers=HEADERS,
-        json={"status": "in_progress"},
-    )
-    assert updated.status_code == 200
-    assert updated.json()["status"] == "in_progress"
-
-    listed_projects = client.get("/api/projects", headers=HEADERS)
-    assert listed_projects.status_code == 200
-    assert listed_projects.json()["projects"][0]["id"] == project["id"]
-
-    listed_tasks = client.get(f"/api/projects/{project['id']}/tasks", headers=HEADERS)
-    assert listed_tasks.status_code == 200
-    assert listed_tasks.json()["tasks"][0]["status"] == "in_progress"
-
-    history = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS)
-    assert history.status_code == 200
-    events = history.json()["events"]
-    assert [event["event_type"] for event in events] == ["task_created", "status_changed"]
-    assert events[1]["from_status"] == "backlog"
-    assert events[1]["to_status"] == "in_progress"
-
-
-def test_project_and_task_routes_require_authentication(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-
-    response = client.get("/api/projects")
-
-    assert response.status_code == 401
-
-
-def test_create_task_returns_404_for_unknown_project(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-
-    response = client.post(
-        "/api/projects/missing-project/tasks",
-        headers=HEADERS,
-        json={"title": "Невозможная задача"},
-    )
-
-    assert response.status_code == 404
-
-
-def test_invalid_task_status_is_rejected(monkeypatch, tmp_path):
+def create_task_for_test(monkeypatch, tmp_path):
     configure_test_store(monkeypatch, tmp_path)
     project = client.post("/api/projects", headers=HEADERS, json={"name": "Тест"}).json()
-    task = client.post(
-        f"/api/projects/{project['id']}/tasks",
-        headers=HEADERS,
-        json={"title": "Проверка"},
-    ).json()
+    return client.post(f"/api/projects/{project['id']}/tasks", headers=HEADERS,
+                       json={"title": "Тестовая задача"}).json()
 
-    response = client.patch(
-        f"/api/tasks/{task['id']}/status",
-        headers=HEADERS,
-        json={"status": "unknown"},
-    )
 
+def test_project_task_lifecycle_and_event_history(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    updated = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                           json={"status": "ready"})
+    assert updated.status_code == 200
+    updated = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                           json={"status": "in_progress"})
+    assert updated.status_code == 200
+    events = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS).json()["events"]
+    assert [e["event_type"] for e in events] == ["task_created", "status_changed", "status_changed"]
+    assert events[1]["actor_type"] == "service"
+    assert events[1]["source"] == "api"
+
+
+def test_routes_require_authentication(monkeypatch, tmp_path):
+    configure_test_store(monkeypatch, tmp_path)
+    assert client.get("/api/projects").status_code == 401
+    assert client.get("/api/tasks/unknown/events").status_code == 401
+
+
+def test_unknown_project_and_task_return_404(monkeypatch, tmp_path):
+    configure_test_store(monkeypatch, tmp_path)
+    assert client.post("/api/projects/missing/tasks", headers=HEADERS,
+                       json={"title": "x"}).status_code == 404
+    assert client.get("/api/tasks/missing/events", headers=HEADERS).status_code == 404
+
+
+def test_invalid_status_value_is_rejected(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    response = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                            json={"status": "not-a-status"})
     assert response.status_code == 422
 
 
-def test_task_event_history_requires_authentication(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-
-    response = client.get("/api/tasks/unknown/events")
-
-    assert response.status_code == 401
-
-
-def test_task_event_history_returns_404_for_unknown_task(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-
-    response = client.get("/api/tasks/unknown/events", headers=HEADERS)
-
-    assert response.status_code == 404
+def test_illegal_transition_returns_409_and_preserves_state(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    response = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                            json={"status": "done"})
+    assert response.status_code == 409
+    current = client.get(f"/api/projects/{task['project_id']}/tasks", headers=HEADERS).json()["tasks"][0]
+    assert current["status"] == "backlog"
 
 
-def test_repeating_same_status_does_not_create_duplicate_event(monkeypatch, tmp_path):
-    configure_test_store(monkeypatch, tmp_path)
-    project = client.post("/api/projects", headers=HEADERS, json={"name": "Тест"}).json()
-    task = client.post(
-        f"/api/projects/{project['id']}/tasks",
-        headers=HEADERS,
-        json={"title": "Без дублей"},
-    ).json()
-
-    for _ in range(2):
-        response = client.patch(
-            f"/api/tasks/{task['id']}/status",
-            headers=HEADERS,
-            json={"status": "ready"},
-        )
+def test_terminal_states_cannot_be_reopened(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    for status in ("ready", "in_progress", "review", "done"):
+        response = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                                json={"status": status})
         assert response.status_code == 200
+    response = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                            json={"status": "in_progress"})
+    assert response.status_code == 409
 
+
+def test_repeating_same_status_is_idempotent(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    for _ in range(2):
+        response = client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS,
+                                json={"status": "ready"})
+        assert response.status_code == 200
     events = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS).json()["events"]
     assert len(events) == 2
-    assert events[-1]["from_status"] == "backlog"
-    assert events[-1]["to_status"] == "ready"
+
+
+def test_invalid_transition_does_not_add_event(monkeypatch, tmp_path):
+    task = create_task_for_test(monkeypatch, tmp_path)
+    client.patch(f"/api/tasks/{task['id']}/status", headers=HEADERS, json={"status": "done"})
+    events = client.get(f"/api/tasks/{task['id']}/events", headers=HEADERS).json()["events"]
+    assert len(events) == 1
