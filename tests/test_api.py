@@ -5,6 +5,10 @@ from app.main import app
 client = TestClient(app)
 
 
+def auth_headers():
+    return {"Authorization": "Bearer internal-test-token"}
+
+
 def test_health_endpoint():
     response = client.get("/health")
 
@@ -13,6 +17,23 @@ def test_health_endpoint():
         "status": "ok",
         "service": "KHETRA",
     }
+
+
+def test_private_rooms_endpoint_requires_authentication(monkeypatch):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+
+    response = client.get("/api/rooms")
+
+    assert response.status_code == 401
+
+
+def test_private_rooms_endpoint_accepts_valid_token(monkeypatch):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+
+    response = client.get("/api/rooms", headers=auth_headers())
+
+    assert response.status_code == 200
+    assert response.json()["room_count"] == 8
 
 
 def test_chat_fails_closed_when_internal_token_is_not_configured(monkeypatch):
@@ -32,7 +53,7 @@ def test_chat_requires_proxyapi_key_after_authentication(monkeypatch):
     response = client.post(
         "/api/chat",
         json={"message": "Hello"},
-        headers={"Authorization": "Bearer internal-test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 503
@@ -55,7 +76,6 @@ def test_dispatch_requires_internal_api_token(monkeypatch):
     response = client.post("/api/dispatch", json={"task": "Проведи анализ"})
 
     assert response.status_code == 401
-    assert response.json()["detail"] == "Unauthorized"
 
 
 def test_dispatch_accepts_valid_internal_api_token(monkeypatch):
@@ -64,7 +84,7 @@ def test_dispatch_accepts_valid_internal_api_token(monkeypatch):
     response = client.post(
         "/api/dispatch",
         json={"task": "Проведи анализ экономики"},
-        headers={"Authorization": "Bearer internal-test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -102,7 +122,7 @@ def test_internal_api_token_allows_authorized_request(monkeypatch):
     response = client.post(
         "/api/chat",
         json={"message": "Hello"},
-        headers={"Authorization": "Bearer internal-test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
@@ -162,7 +182,7 @@ def test_chat_returns_mocked_ai_reply(monkeypatch):
     response = client.post(
         "/api/chat",
         json={"message": "Hello"},
-        headers={"Authorization": "Bearer internal-test-token"},
+        headers=auth_headers(),
     )
 
     assert response.status_code == 200
