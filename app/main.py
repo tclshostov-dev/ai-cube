@@ -19,6 +19,22 @@ class DispatchRequest(BaseModel):
     task: str = Field(min_length=1, max_length=4000)
 
 
+def require_internal_api_token(authorization: str | None) -> Settings:
+    """Fail closed when the private API token is missing or does not match."""
+    settings = Settings.from_env()
+    if not settings.internal_api_token:
+        raise HTTPException(
+            status_code=503,
+            detail="API authentication is not configured",
+        )
+
+    expected = f"Bearer {settings.internal_api_token}"
+    if not authorization or not secrets.compare_digest(authorization, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized")
+
+    return settings
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "KHETRA"}
@@ -26,11 +42,16 @@ async def health():
 
 @app.get("/api/rooms")
 async def rooms():
+    # Read-only room metadata; no user data or model execution is exposed here.
     return {"dispatcher": "KHETRA HQ", "room_count": 8, "rooms": list_rooms()}
 
 
 @app.post("/api/dispatch")
-async def dispatch(request: DispatchRequest):
+async def dispatch(
+    request: DispatchRequest,
+    authorization: str | None = Header(default=None),
+):
+    require_internal_api_token(authorization)
     return suggest_room(request.task)
 
 
@@ -39,12 +60,7 @@ async def chat(
     request: ChatRequest,
     authorization: str | None = Header(default=None),
 ):
-    settings = Settings.from_env()
-
-    if settings.internal_api_token:
-        expected = f"Bearer {settings.internal_api_token}"
-        if not authorization or not secrets.compare_digest(authorization, expected):
-            raise HTTPException(status_code=401, detail="Unauthorized")
+    settings = require_internal_api_token(authorization)
 
     if not settings.proxyapi_key:
         raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
