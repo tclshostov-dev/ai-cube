@@ -15,11 +15,25 @@ def test_health_endpoint():
     }
 
 
-def test_chat_requires_proxyapi_key(monkeypatch):
+def test_chat_fails_closed_when_internal_token_is_not_configured(monkeypatch):
     monkeypatch.delenv("PROXYAPI_KEY", raising=False)
     monkeypatch.delenv("KHETRA_API_TOKEN", raising=False)
 
     response = client.post("/api/chat", json={"message": "Hello"})
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "API authentication is not configured"
+
+
+def test_chat_requires_proxyapi_key_after_authentication(monkeypatch):
+    monkeypatch.delenv("PROXYAPI_KEY", raising=False)
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+
+    response = client.post(
+        "/api/chat",
+        json={"message": "Hello"},
+        headers={"Authorization": "Bearer internal-test-token"},
+    )
 
     assert response.status_code == 503
     assert response.json()["detail"] == "ProxyAPI key is not configured"
@@ -33,6 +47,28 @@ def test_internal_api_token_is_enforced(monkeypatch):
 
     assert response.status_code == 401
     assert response.json()["detail"] == "Unauthorized"
+
+
+def test_dispatch_requires_internal_api_token(monkeypatch):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+
+    response = client.post("/api/dispatch", json={"task": "Проведи анализ"})
+
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Unauthorized"
+
+
+def test_dispatch_accepts_valid_internal_api_token(monkeypatch):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
+
+    response = client.post(
+        "/api/dispatch",
+        json={"task": "Проведи анализ экономики"},
+        headers={"Authorization": "Bearer internal-test-token"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["room"]["id"] == "economics"
 
 
 def test_internal_api_token_allows_authorized_request(monkeypatch):
@@ -120,10 +156,14 @@ def test_chat_returns_mocked_ai_reply(monkeypatch):
 
     monkeypatch.setenv("PROXYAPI_KEY", "test-key")
     monkeypatch.setenv("PROXYAPI_MODEL", "openai/gpt-5.4-mini")
-    monkeypatch.delenv("KHETRA_API_TOKEN", raising=False)
+    monkeypatch.setenv("KHETRA_API_TOKEN", "internal-test-token")
     monkeypatch.setattr(httpx, "AsyncClient", MockAsyncClient)
 
-    response = client.post("/api/chat", json={"message": "Hello"})
+    response = client.post(
+        "/api/chat",
+        json={"message": "Hello"},
+        headers={"Authorization": "Bearer internal-test-token"},
+    )
 
     assert response.status_code == 200
     assert response.json() == {"reply": "Hello from mocked AI"}
