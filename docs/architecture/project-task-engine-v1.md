@@ -1,6 +1,6 @@
 # KHETRA Project & Task Engine V1 — technical specification
 
-Status: implemented as an initial API/storage slice on `feature/backend-auth-hardening`; CI verification is pending. This is not yet a complete orchestration engine.
+Status: implemented as an initial persistent API/storage slice on `feature/backend-auth-hardening`; CI verification is required for each change. This is not yet a complete orchestration engine.
 
 ## Purpose
 
@@ -10,9 +10,11 @@ Provide one persistent source of truth for projects and tasks inside the existin
 
 - SQLite via Python standard library; no new third-party dependency.
 - Default database path: `data/khetra.sqlite3`; override with `KHETRA_DB_PATH`.
-- Tables: `projects`, `tasks`; foreign key from task to project; indexes for project task listing.
+- Tables: `projects`, `tasks`, `task_events`; foreign keys and indexes support task listing and chronological event history.
 - UUID identifiers and UTC ISO-8601 timestamps.
 - Parameterized SQL; foreign keys enabled; deterministic connection closing.
+- Task creation and its `task_created` event are written in one transaction.
+- A changed task status and its `status_changed` event are written in one transaction. Repeating the current status is a no-op and does not add a duplicate event.
 - Suitable only for a single application instance and early MVP. Before multiple replicas or concurrent distributed workers, migrate to a shared database and migration framework.
 - The database file must be stored outside the public web root and excluded from Git. Backups and restore are not yet implemented or verified.
 
@@ -28,6 +30,7 @@ All endpoints below require the internal Bearer token currently used by private 
 | POST | `/api/projects/{project_id}/tasks` | Create a task in a project |
 | GET | `/api/projects/{project_id}/tasks` | List project tasks |
 | PATCH | `/api/tasks/{task_id}/status` | Change task status |
+| GET | `/api/tasks/{task_id}/events` | Read chronological task history |
 
 ## Project fields
 
@@ -37,10 +40,14 @@ All endpoints below require the internal Bearer token currently used by private 
 
 `id`, `project_id`, `title`, `description`, `status`, `priority`, `assigned_room`, `created_at`, `updated_at`. Initial status: `backlog`; allowed statuses: `backlog`, `ready`, `in_progress`, `blocked`, `review`, `done`, `cancelled`. Priority: `low`, `normal`, `high`, `urgent`. `assigned_room` is reserved for later orchestration and is not currently assigned automatically.
 
+## Task event fields
+
+`id`, `task_id`, `event_type`, `from_status`, `to_status`, `created_at`. Current event types are `task_created` and `status_changed`. This is task lifecycle history, not yet a complete security audit log: actor identity, request correlation, comments, and arbitrary event metadata are not captured.
+
 ## Explicit limitations
 
 - No user accounts, owner sessions, project-level ACLs, or multi-tenant isolation. Current internal token is a shared service credential, not end-user identity.
-- No task dependencies, task action history, artifact attachments, comments, event/audit log, approvals, room handoffs, or recurrence.
+- No task dependencies, artifact attachments, comments, approvals, room handoffs, or recurrence.
 - Status updates validate allowed values but do not yet enforce a transition graph.
 - The dispatcher remains advisory keyword routing; it does not create or execute plans.
 - No AI provider is called by project/task CRUD endpoints.
@@ -49,14 +56,16 @@ All endpoints below require the internal Bearer token currently used by private 
 
 ## Acceptance tests
 
-- Auth is required for project/task endpoints.
+- Auth is required for project/task and task-history endpoints.
 - Project creation and listing work.
 - Task creation is scoped to an existing project.
+- Task creation writes a `task_created` event.
+- Status changes write chronological `status_changed` events atomically.
+- Repeating the current status does not create a duplicate event.
 - Unknown project/task returns 404.
 - Invalid status/priority is rejected by request validation.
-- Task status can be updated and read back.
 - Test database is isolated with a temporary path.
 
 ## Next development increment
 
-Add task action/event records and a formal state-transition service; then build an orchestrator that creates an execution plan and structured room handoffs. Do not call the model gateway until an explicit task-execution flow is specified and tested.
+Define and enforce a formal task state-transition graph, including actor/source metadata and conflict handling. Then specify structured room handoffs and build an orchestrator that creates execution plans. Do not call the model gateway until an explicit task-execution flow is specified and tested.
