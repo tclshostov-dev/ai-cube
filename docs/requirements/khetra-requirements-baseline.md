@@ -115,7 +115,7 @@
 | Внутренняя авторизация | На `feature/backend-auth-hardening` Bearer required для private routes | В feature PR; не в базовой integration ветке |
 | Telegram | Текстовый adapter для Beauty Compass; auth поправлена в feature PR | Не развёрнут; фото не поддерживаются |
 | HQ | `feature/khetra-hq`: HTML/CSS/JS макет | Только UI-концепт, без API и авторизации |
-| Task/Project Engine | Есть описания и registry folder README | Нет полноценной модели задач/проектов и API |
+| Task/Project Engine | SQLite projects/tasks; authenticated CRUD API; status updates | Первый persistent slice; нет event history, dependencies, ACL и orchestration |
 | Memory/Knowledge | Папки и README/планы | Нет рабочего движка памяти/поиска/индексации |
 | Data Safety Layer | Требования записаны в AGENTS/архитектуре | Не реализован как код |
 | Command Planning Center | Иерархия записана в AGENTS | Не реализован |
@@ -136,7 +136,7 @@
 2. `README.md` и документация верно говорят, что комнаты логические; текущий API dispatch только рекомендует комнату и не исполняет работу. UI не должен показывать ложный статус «агент работает».
 3. HQ UI и backend пока существуют в разных feature branches и не соединены.
 4. `ChatRequest` имеет hard ceiling 12,000 символов, а конфигурация может задать меньший предел; это ограничение длины, не полная защита от злоупотребления.
-5. Нет реального Task/Project/Memory/Event слоя, межкомнатных handoff, прав доступа на уровне проектов и постоянной сессии пользователя.
+5. Project/Task CRUD теперь существует на feature branch; по-прежнему отсутствуют task action/event history, Memory/Event engine, межкомнатные handoff, права доступа на уровне проектов и постоянная сессия пользователя.
 6. Нет отдельной идентичности клиента для HQ и Telegram; общий Bearer token — временная внутренняя схема.
 7. Нет end-to-end теста Telegram → защищённый API → Gateway → ответ; фото/файлы/голосовые сообщения не подключены.
 8. Публичный репозиторий содержит только документацию и код; production окружение/сервер не проверены в рамках этой сверки.
@@ -146,7 +146,7 @@
 
 1. **Requirements freeze**: считать этот документ единым baseline; будущие изменения фиксировать как decision records, не терять прежние требования.
 2. **Repository reconciliation**: проверить и согласовать PR авторизации; синхронизировать `.env.example`, README и инструкции. Не сливать PR без отдельного разрешения.
-3. **Core domain model**: спроектировать Projects, Tasks, TaskActions, Artifacts, Events, RoomHandoffs и ApprovalRequests; описать состояния и переходы.
+3. **Core domain model**: расширить уже созданные Projects/Tasks через TaskActions, Artifacts, Events, RoomHandoffs и ApprovalRequests; описать и тестировать состояния и переходы.
 4. **Persistent storage**: выбрать схему хранения для single-instance MVP; миграции, версии, backup/restore и тесты.
 5. **Orchestrator V1**: один диспетчер, план шагов, четыре роли комбайна, остановка после двух одинаковых сбоев, checkpoint владельца.
 6. **Memory & Data Safety**: проектные пространства, источники, Data Passport/Lineage/Confidence, поиск, Stop-Kran.
