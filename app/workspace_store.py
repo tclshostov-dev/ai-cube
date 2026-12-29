@@ -6,6 +6,7 @@ clients. This is not a multi-replica database setup.
 """
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -31,9 +32,19 @@ def _connect() -> sqlite3.Connection:
     return connection
 
 
+@contextmanager
+def _connection():
+    connection = _connect()
+    try:
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 def initialize_store() -> None:
     """Create the MVP schema idempotently."""
-    with _connect() as connection:
+    with _connection() as connection:
         connection.executescript(
             """
             CREATE TABLE IF NOT EXISTS projects (
