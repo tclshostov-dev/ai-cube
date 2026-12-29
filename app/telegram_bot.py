@@ -3,7 +3,7 @@
 Required environment:
 - TELEGRAM_BOT_TOKEN: token from BotFather
 - KHETRA_API_URL: base URL of the KHETRA API, e.g. https://example.com
-- KHETRA_API_TOKEN: optional shared secret; set only after configuring the same value on the API
+- KHETRA_API_TOKEN: required shared secret; must match the API server setting
 """
 
 import logging
@@ -24,6 +24,14 @@ logging.basicConfig(
     level=logging.INFO,
 )
 logger = logging.getLogger(__name__)
+
+
+def internal_api_headers() -> dict[str, str]:
+    """Build authenticated headers; never send private API requests anonymously."""
+    api_token = os.getenv("KHETRA_API_TOKEN")
+    if not api_token:
+        raise RuntimeError("KHETRA_API_TOKEN is not configured")
+    return {"Authorization": f"Bearer {api_token}"}
 
 
 def split_telegram_message(message: str, limit: int = 4096) -> list[str]:
@@ -68,10 +76,12 @@ async def handle_message(
         logger.error("KHETRA_API_URL is not configured")
         return
 
-    headers = {}
-    api_token = os.getenv("KHETRA_API_TOKEN")
-    if api_token:
-        headers["Authorization"] = f"Bearer {api_token}"
+    try:
+        headers = internal_api_headers()
+    except RuntimeError:
+        logger.error("KHETRA_API_TOKEN is not configured")
+        await update.message.reply_text("Сервис пока не настроен. Попробуйте позже.")
+        return
 
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
