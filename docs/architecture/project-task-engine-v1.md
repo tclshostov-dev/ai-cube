@@ -1,71 +1,50 @@
-# KHETRA Project & Task Engine V1 — technical specification
+# KHETRA Project & Task Engine — V1 technical contract
 
-Status: implemented as an initial persistent API/storage slice on `feature/backend-auth-hardening`; CI verification is required for each change. This is not yet a complete orchestration engine.
+Status: persistent project/task API and lifecycle event history implemented on `feature/backend-auth-hardening`. CI is required for each change. Not a complete orchestrator.
 
-## Purpose
+## Architecture and storage
+- One FastAPI modular monolith; rooms are logical contexts, not separate services.
+- SQLite standard library, single-instance MVP only. Default `data/khetra.sqlite3`, override `KHETRA_DB_PATH`.
+- Tables: projects, tasks, task_events. UUIDs, UTC timestamps, parameterized SQL, foreign keys, indexes.
+- Task creation and creation event are transactional. Status update and event are transactional.
+- Additive idempotent migration adds `actor_type` and `source` columns to existing task_events databases.
+- Backups/restore, multi-replica and distributed workers are not implemented.
 
-Provide one persistent source of truth for projects and tasks inside the existing KHETRA FastAPI modular monolith. Rooms remain logical contexts; this module does not create room-specific services or another backend.
+## Task status transition graph
+Allowed transitions:
+- backlog -> ready | cancelled
+- ready -> in_progress | blocked | cancelled
+- in_progress -> blocked | review | cancelled
+- blocked -> ready | in_progress | cancelled
+- review -> in_progress | blocked | done
+- done -> no transitions (terminal)
+- cancelled -> no transitions (terminal)
 
-## Storage
+An unchanged status is an idempotent no-op. A disallowed transition returns HTTP 409 and does not change the task or append an event. Invalid status values are rejected by request validation with HTTP 422. Missing task returns 404.
 
-- SQLite via Python standard library; no new third-party dependency.
-- Default database path: `data/khetra.sqlite3`; override with `KHETRA_DB_PATH`.
-- Tables: `projects`, `tasks`, `task_events`; foreign keys and indexes support task listing and chronological event history.
-- UUID identifiers and UTC ISO-8601 timestamps.
-- Parameterized SQL; foreign keys enabled; deterministic connection closing.
-- Task creation and its `task_created` event are written in one transaction.
-- A changed task status and its `status_changed` event are written in one transaction. Repeating the current status is a no-op and does not add a duplicate event.
-- Suitable only for a single application instance and early MVP. Before multiple replicas or concurrent distributed workers, migrate to a shared database and migration framework.
-- The database file must be stored outside the public web root and excluded from Git. Backups and restore are not yet implemented or verified.
+SQLite obtains a write lock before reading the current state; the update additionally uses the previous status in its WHERE clause. A failed conditional update is treated as a conflict (409), preventing silent lost updates.
 
-## API contract
+## Event metadata
+Each event records `actor_type` and `source`:
+- Task creation: actor_type=`system`, source=`api`.
+- API status change: actor_type=`service`, source=`api`.
+No human actor ID is claimed because owner/user sessions do not exist yet. Source is currently controlled by the API, not accepted from untrusted request payloads.
 
-All endpoints below require the internal Bearer token currently used by private API routes.
+## API
+All routes require the existing internal Bearer token:
+- POST/GET `/api/projects`
+- GET `/api/projects/{project_id}`
+- POST/GET `/api/projects/{project_id}/tasks`
+- PATCH `/api/tasks/{task_id}/status`
+- GET `/api/tasks/{task_id}/events`
 
-| Method | Route | Purpose |
-|---|---|---|
-| POST | `/api/projects` | Create a project |
-| GET | `/api/projects` | List projects |
-| GET | `/api/projects/{project_id}` | Read one project |
-| POST | `/api/projects/{project_id}/tasks` | Create a task in a project |
-| GET | `/api/projects/{project_id}/tasks` | List project tasks |
-| PATCH | `/api/tasks/{task_id}/status` | Change task status |
-| GET | `/api/tasks/{task_id}/events` | Read chronological task history |
+## Known limitations
+- Shared internal token is service authentication, not user identity or project ACL.
+- No task dependencies, comments, artifact attachments, approvals, structured room handoffs, or orchestrator.
+- Dispatcher is advisory keyword routing only.
+- No AI provider calls are made by CRUD or status-transition endpoints.
+- No financial calculations, tariffs, token cost estimates, budgets, or provider billing changes in this stage.
+- No deployment, server configuration, secrets, or access permissions changed.
 
-## Project fields
-
-`id`, `name`, `description`, `status`, `created_at`, `updated_at`. Initial status: `active`; allowed schema values: `active`, `paused`, `archived`.
-
-## Task fields
-
-`id`, `project_id`, `title`, `description`, `status`, `priority`, `assigned_room`, `created_at`, `updated_at`. Initial status: `backlog`; allowed statuses: `backlog`, `ready`, `in_progress`, `blocked`, `review`, `done`, `cancelled`. Priority: `low`, `normal`, `high`, `urgent`. `assigned_room` is reserved for later orchestration and is not currently assigned automatically.
-
-## Task event fields
-
-`id`, `task_id`, `event_type`, `from_status`, `to_status`, `created_at`. Current event types are `task_created` and `status_changed`. This is task lifecycle history, not yet a complete security audit log: actor identity, request correlation, comments, and arbitrary event metadata are not captured.
-
-## Explicit limitations
-
-- No user accounts, owner sessions, project-level ACLs, or multi-tenant isolation. Current internal token is a shared service credential, not end-user identity.
-- No task dependencies, artifact attachments, comments, approvals, room handoffs, or recurrence.
-- Status updates validate allowed values but do not yet enforce a transition graph.
-- The dispatcher remains advisory keyword routing; it does not create or execute plans.
-- No AI provider is called by project/task CRUD endpoints.
-- No financial calculation, tariff, token cost, or budget feature is included in this development stage.
-- No production deployment or server configuration was changed.
-
-## Acceptance tests
-
-- Auth is required for project/task and task-history endpoints.
-- Project creation and listing work.
-- Task creation is scoped to an existing project.
-- Task creation writes a `task_created` event.
-- Status changes write chronological `status_changed` events atomically.
-- Repeating the current status does not create a duplicate event.
-- Unknown project/task returns 404.
-- Invalid status/priority is rejected by request validation.
-- Test database is isolated with a temporary path.
-
-## Next development increment
-
-Define and enforce a formal task state-transition graph, including actor/source metadata and conflict handling. Then specify structured room handoffs and build an orchestrator that creates execution plans. Do not call the model gateway until an explicit task-execution flow is specified and tested.
+## Next increment
+Specify a versioned room-handoff contract and add a persisted handoff record with explicit states, source/destination room, task reference, payload schema version, and approval boundary. Do not autonomously execute handoffs until that contract and permissions are tested.
