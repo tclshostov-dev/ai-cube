@@ -65,6 +65,7 @@ def initialize_store() -> None:
 
 
 def create_project(name: str, description: str = "") -> dict:
+    initialize_store()
     now = _now()
     record = {
         "id": str(uuid4()), "name": name, "description": description,
