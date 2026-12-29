@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101318">
+  <meta name="description" content="KHETRA HQ — закрытый личный командный центр. Локальный UI-прототип.">
+  <title>KHETRA HQ — прототип</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" aria-label="Основная навигация">
+      <a class="brand" href="#" aria-label="KHETRA HQ">
+        <span class="brand-mark">K</span>
+        <span><strong>KHETRA</strong><small>PRIVATE HQ · CONCEPT</small></span>
+      </a>
+      <nav class="nav">
+        <a class="nav-link active" href="#overview"><span>◫</span> Обзор</a>
+        <a class="nav-link" href="#projects"><span>▦</span> Проекты</a>
+        <a class="nav-link" href="#tasks"><span>☷</span> Задачи</a>
+        <a class="nav-link" href="#rooms"><span>◈</span> Комнаты</a>
+        <a class="nav-link" href="#lab"><span>⌘</span> Лаборатория</a>
+        <a class="nav-link" href="#economy"><span>₽</span> Экономика</a>
+        <a class="nav-link" href="#library"><span>▤</span> Библиотека</a>
+        <a class="nav-link" href="#control"><span>⛨</span> Контроль</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <span class="status-dot"></span>
+        <span>Прототип интерфейса</span>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="mobile-brand"><span class="brand-mark">K</span><strong>KHETRA HQ</strong></div>
+        <div class="breadcrumb">ЛИЧНОЕ ПРОСТРАНСТВО <span>/</span> ОБЗОР</div>
+        <div class="top-actions"><span class="prototype-pill">DEMO · НЕ ПОДКЛЮЧЕНО</span><span class="avatar">K</span></div>
+      </header>
+
+      <section class="welcome" id="overview">
+        <div>
+          <p class="eyebrow">COMMAND CENTER</p>
+          <h1>Командный центр</h1>
+          <p class="subheading">Единая точка управления проектами, задачами и интеллектуальными инструментами.</p>
+        </div>
+        <div class="date-card"><span>СИСТЕМНОЕ СОСТОЯНИЕ</span><strong><i class="status-dot"></i> Макет готовится</strong><small>Нет соединения с сервером</small></div>
+      </section>
+
+      <section class="metric-grid" aria-label="Сводка">
+        <article class="metric-card"><span>АКТИВНЫЕ ПРОЕКТЫ</span><strong>—</strong><small>Подключим реестр проектов</small></article>
+        <article class="metric-card"><span>ЗАДАЧИ В РАБОТЕ</span><strong>—</strong><small>Подключим очередь KHETRA</small></article>
+        <article class="metric-card"><span>РАСХОДЫ</span><strong>— ₽</strong><small>Данные пока не загружены</small></article>
+        <article class="metric-card"><span>СЕРВИСЫ</span><strong>— / —</strong><small>Проверка после подключения</small></article>
+      </section>
+
+      <div class="content-grid">
+        <section class="panel project-panel" id="projects">
+          <div class="panel-heading"><div><p class="eyebrow">PORTFOLIO</p><h2>Рабочие направления</h2></div><span class="muted-tag">ПРИМЕР СТРУКТУРЫ</span></div>
+          <div class="project-row"><span class="project-icon blue">AI</span><div class="project-info"><strong>KHETRA</strong><small>Платформа и личный штаб</small></div><span class="state state-design">Архитектура</span></div>
+          <div class="project-row"><span class="project-icon violet">BC</span><div class="project-info"><strong>Beauty Compass</strong><small>Помощник по косметике</small></div><span class="state state-plan">Планирование</span></div>
+          <div class="project-row"><span class="project-icon amber">PT</span><div class="project-info"><strong>Power Trade</strong><small>Коммерческое направление</small></div><span class="state state-plan">Проверка спроса</span></div>
+          <div class="project-row"><span class="project-icon green">SA</span><div class="project-info"><strong>Sales Analyst AI</strong><small>Аналитика продаж</small></div><span class="state state-plan">В бэклоге</span></div>
+          <p class="footnote">Названия показаны как демонстрационные данные, а не как подтверждение текущего статуса проектов.</p>
+        </section>
+
+        <section class="panel task-panel" id="tasks">
+          <div class="panel-heading"><div><p class="eyebrow">TASK INBOX</p><h2>Быстрая задача</h2></div></div>
+          <form id="task-form">
+            <label for="task-input">Что нужно сделать?</label>
+            <textarea id="task-input" rows="3" placeholder="Например: проверить расходы ProxyAPI за неделю…" required></textarea>
+            <button type="submit">Добавить в демонстрационный список <span>↗</span></button>
+          </form>
+          <div class="task-list" id="task-list"><div class="empty-state">Здесь появятся задачи, добавленные в этом макете.</div></div>
+          <p class="footnote">Пока задачи не отправляются на сервер и исчезнут после перезагрузки страницы.</p>
+        </section>
+      </div>
+
+      <section class="panel rooms-panel" id="rooms">
+        <div class="panel-heading"><div><p class="eyebrow">WORKSPACES</p><h2>Восемь комнат KHETRA</h2></div><span class="muted-tag">ЕДИНАЯ СИСТЕМА</span></div>
+        <div class="room-grid">
+          <div class="room-card"><b>01</b><strong>Архитектура</strong><small>Решения и устройство</small></div>
+          <div class="room-card"><b>02</b><strong>Лаборатория</strong><small>Гипотезы и эксперименты</small></div>
+          <div class="room-card"><b>03</b><strong>Разработка</strong><small>Код и интеграции</small></div>
+          <div class="room-card"><b>04</b><strong>Аналитика</strong><small>Рынки и показатели</small></div>
+          <div class="room-card"><b>05</b><strong>Экономика</strong><small>Бюджеты и прибыль</small></div>
+          <div class="room-card"><b>06</b><strong>Библиотека</strong><small>Проверенные знания</small></div>
+          <div class="room-card"><b>07</b><strong>Контроль</strong><small>Качество и безопасность</small></div>
+          <div class="room-card"><b>08</b><strong>Операционная</strong><small>Очереди и исполнение</small></div>
+        </div>
+      </section>
+
+      <footer><span>KHETRA HQ · PRIVATE WORKSPACE</span><span>ЭТАП 1 — UI-КОНЦЕПТ · БЕЗ БЭКЕНДА</span></footer>
+    </main>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
