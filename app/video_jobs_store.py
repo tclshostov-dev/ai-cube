@@ -47,6 +47,15 @@ def initialize_video_jobs_store():
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_video_jobs_status_created ON video_jobs(status, created_at)"
         )
+        connection.execute("""CREATE TABLE IF NOT EXISTS video_job_approvals (
+            id TEXT PRIMARY KEY,
+            job_id TEXT NOT NULL REFERENCES video_jobs(id) ON DELETE RESTRICT,
+            actor_id TEXT NOT NULL,
+            approved_at TEXT NOT NULL
+        )""")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_video_job_approvals_job ON video_job_approvals(job_id, approved_at)"
+        )
 
 
 def _serialize(row):
@@ -128,7 +137,9 @@ def list_video_jobs(status=None, limit=50):
     return [_serialize(row) for row in rows]
 
 
-def approve_video_job(job_id):
+def approve_video_job(job_id, actor_id):
+    if not isinstance(actor_id, str) or not actor_id.strip():
+        raise ValueError("Approval actor is required")
     initialize_video_jobs_store()
     with workspace_store._connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -142,5 +153,9 @@ def approve_video_job(job_id):
             WHERE id = ? AND status = ?""", ("approved", now, job_id, "awaiting_approval"))
         if changed.rowcount != 1:
             raise RuntimeError("Video job changed concurrently")
+        connection.execute(
+            "INSERT INTO video_job_approvals (id, job_id, actor_id, approved_at) VALUES (?, ?, ?, ?)",
+            (str(uuid4()), job_id, actor_id, now),
+        )
         updated = connection.execute("SELECT * FROM video_jobs WHERE id = ?", (job_id,)).fetchone()
     return _serialize(updated)
