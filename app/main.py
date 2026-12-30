@@ -12,6 +12,7 @@ from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, H
                                   HandoffStatusUpdate, SessionCreate, KnowledgeCreate, KnowledgeVersionCreate)
 from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store
 from app.video_models import VideoJobCreate
+from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -280,6 +281,17 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
     except GatewayError as exc:
         raise HTTPException(status_code=502, detail="Could not get a valid response from AI") from exc
 
+
+@app.get("/api/video/models/proxyapi")
+async def proxyapi_video_models(authorization: str | None = Header(default=None)):
+    settings = require_internal_api_token(authorization)
+    if not settings.proxyapi_key:
+        raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
+    try:
+        catalog = await ProxyVideoAdapter(api_key=settings.proxyapi_key).list_models()
+    except ProxyVideoError as exc:
+        raise HTTPException(status_code=502, detail="Could not retrieve ProxyAPI video catalog") from exc
+    return {"provider": "proxyapi", "catalog": catalog}
 
 @app.post("/api/video/jobs")
 def create_video_job(request: VideoJobCreate, authorization: str | None = Header(default=None)):
