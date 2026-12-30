@@ -1,8 +1,4 @@
-"""ProxyAPI video transport. Importing this module never makes network requests.
-
-Submission is disabled unless explicitly enabled by the caller. No automatic
-retry is performed for POST because a timeout can leave provider-side state unknown.
-"""
+"""ProxyAPI video transport. Importing this module never makes network requests."""
 import os
 import re
 
@@ -10,6 +6,9 @@ import httpx
 
 BASE_URL = "https://api.proxyapi.ru/v1"
 MODEL_PATTERN = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
+TASK_ID_PATTERN = re.compile(r"[a-zA-Z0-9_-]{1,128}")
+MAX_JSON_BYTES = 2_000_000
+MAX_VIDEO_BYTES = 50_000_000
 
 
 class ProxyVideoError(RuntimeError):
@@ -28,21 +27,21 @@ class ProxyVideoAdapter:
         headers = {"Authorization": f"Bearer {self._key}"}
         try:
             if self._client is not None:
-                response = await self._client.request(
-                    method, BASE_URL + path, headers=headers, timeout=30,
-                    follow_redirects=False, **kwargs
-                )
+                response = await self._client.request(method, BASE_URL + path, headers=headers,
+                    timeout=30, follow_redirects=False, **kwargs)
             else:
                 async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-                    response = await client.request(
-                        method, BASE_URL + path, headers=headers, **kwargs
-                    )
+                    response = await client.request(method, BASE_URL + path, headers=headers, **kwargs)
         except httpx.RequestError:
-            raise ProxyVideoError(
-                "Transport failure; submission outcome may be unknown; reconcile before retry"
-            ) from None
+            raise ProxyVideoError("Transport failure; submission outcome may be unknown; reconcile before retry") from None
         if not response.is_success:
             raise ProxyVideoError(f"ProxyAPI HTTP {response.status_code}")
+        limit = MAX_VIDEO_BYTES if path.endswith("/content") else MAX_JSON_BYTES
+        declared = response.headers.get("content-length")
+        if declared and declared.isdigit() and int(declared) > limit:
+            raise ProxyVideoError("ProxyAPI response exceeds size limit")
+        if len(response.content) > limit:
+            raise ProxyVideoError("ProxyAPI response exceeds size limit")
         return response
 
     async def _json(self, method, path, **kwargs):
@@ -63,7 +62,7 @@ class ProxyVideoAdapter:
             raise ProxyVideoError("Video submission disabled")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
             raise ValueError("Invalid prompt")
-        if not isinstance(model, str) or len(model) > 100 or not MODEL_PATTERN.fullmatch(model):
+        if not isinstance(model, str) or not MODEL_PATTERN.fullmatch(model):
             raise ValueError("Invalid model identifier")
         if duration is not None and (type(duration) is not int or not 1 <= duration <= 30):
             raise ValueError("Invalid duration")
@@ -73,17 +72,17 @@ class ProxyVideoAdapter:
         if duration is not None:
             body["duration"] = duration
         result = await self._json("POST", "/videos", json=body)
-        if not isinstance(result.get("id"), str) or not result["id"]:
+        if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"]:
             raise ProxyVideoError("Missing job ID; reconcile provider state before retry")
         return result
 
     async def get_task(self, task_id):
-        if not isinstance(task_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", task_id):
+        if not isinstance(task_id, str) or not TASK_ID_PATTERN.fullmatch(task_id):
             raise ValueError("Invalid task ID")
         return await self._json("GET", f"/videos/{task_id}")
 
     async def get_content(self, task_id):
-        if not isinstance(task_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", task_id):
+        if not isinstance(task_id, str) or not TASK_ID_PATTERN.fullmatch(task_id):
             raise ValueError("Invalid task ID")
         response = await self._send("GET", f"/videos/{task_id}/content")
         return response.content
