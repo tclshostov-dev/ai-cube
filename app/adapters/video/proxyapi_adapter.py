@@ -25,29 +25,41 @@ class ProxyVideoAdapter:
         if not self._key:
             raise ProxyVideoError("ProxyAPI key not configured")
         headers = {"Authorization": f"Bearer {self._key}"}
+        limit = MAX_VIDEO_BYTES if path.endswith("/content") else MAX_JSON_BYTES
+
+        async def read_limited(client):
+            async with client.stream(
+                method, BASE_URL + path, headers=headers,
+                timeout=30, follow_redirects=False, **kwargs
+            ) as response:
+                if not response.is_success:
+                    raise ProxyVideoError(f"ProxyAPI HTTP {response.status_code}")
+                declared = response.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > limit:
+                    raise ProxyVideoError("ProxyAPI response exceeds size limit")
+                chunks = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > limit:
+                        raise ProxyVideoError("ProxyAPI response exceeds size limit")
+                    chunks.append(chunk)
+                return b"".join(chunks)
+
         try:
             if self._client is not None:
-                response = await self._client.request(method, BASE_URL + path, headers=headers,
-                    timeout=30, follow_redirects=False, **kwargs)
-            else:
-                async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-                    response = await client.request(method, BASE_URL + path, headers=headers, **kwargs)
+                return await read_limited(self._client)
+            async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
+                return await read_limited(client)
         except httpx.RequestError:
-            raise ProxyVideoError("Transport failure; submission outcome may be unknown; reconcile before retry") from None
-        if not response.is_success:
-            raise ProxyVideoError(f"ProxyAPI HTTP {response.status_code}")
-        limit = MAX_VIDEO_BYTES if path.endswith("/content") else MAX_JSON_BYTES
-        declared = response.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > limit:
-            raise ProxyVideoError("ProxyAPI response exceeds size limit")
-        if len(response.content) > limit:
-            raise ProxyVideoError("ProxyAPI response exceeds size limit")
-        return response
+            raise ProxyVideoError(
+                "Transport failure; submission outcome may be unknown; reconcile before retry"
+            ) from None
 
     async def _json(self, method, path, **kwargs):
         response = await self._send(method, path, **kwargs)
         try:
-            payload = response.json()
+            payload = __import__("json").loads(response)
         except ValueError:
             raise ProxyVideoError("Invalid JSON response") from None
         if not isinstance(payload, (dict, list)):
@@ -85,4 +97,4 @@ class ProxyVideoAdapter:
         if not isinstance(task_id, str) or not TASK_ID_PATTERN.fullmatch(task_id):
             raise ValueError("Invalid task ID")
         response = await self._send("GET", f"/videos/{task_id}/content")
-        return response.content
+        return response
