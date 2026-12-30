@@ -51,7 +51,7 @@ def create_video_job(provider, prompt, model, duration_seconds=5, aspect_ratio="
         raise ValueError("Prompt must contain 1-4000 characters")
     if not isinstance(model, str) or not model.strip() or len(model) > 100:
         raise ValueError("Model must contain 1-100 characters")
-    if not isinstance(duration_seconds, int) or not 1 <= duration_seconds <= 30:
+    if isinstance(duration_seconds, bool) or not isinstance(duration_seconds, int) or not 1 <= duration_seconds <= 30:
         raise ValueError("Duration must be between 1 and 30 seconds")
     if aspect_ratio not in {"1280:720", "720:1280", "960:960"}:
         raise ValueError("Unsupported aspect ratio")
