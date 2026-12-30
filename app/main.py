@@ -9,8 +9,8 @@ from app.config import Settings
 from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyAPIProvider
 from app.rooms import list_rooms, suggest_room, ROOMS
 from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate,
-                                  HandoffStatusUpdate, SessionCreate)
-from app import workspace_store, handoff_store, auth_store
+                                  HandoffStatusUpdate, SessionCreate, KnowledgeCreate, KnowledgeVersionCreate)
+from app import workspace_store, handoff_store, auth_store, knowledge_store
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -189,6 +189,76 @@ def update_handoff_status(handoff_id: str, request: HandoffStatusUpdate,
         raise HTTPException(status_code=409, detail="Handoff changed concurrently; reload and retry") from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Handoff not found")
+    return result
+
+
+@app.post("/api/knowledge")
+def create_knowledge_record(request: KnowledgeCreate, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        result = knowledge_store.create_knowledge(
+            request.title, request.content, request.record_type, request.project_id,
+            request.room_id, request.source_kind, request.source_ref,
+            request.confidence, request.classification, created_by="authenticated_owner_or_service",
+            supersedes_id=request.supersedes_id
+        )
+    except knowledge_store.KnowledgePayloadTooLarge as exc:
+        raise HTTPException(status_code=422, detail="Knowledge content exceeds 12000 UTF-8 bytes") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return result
+
+
+@app.get("/api/knowledge")
+def list_knowledge_records(project_id: str | None = None, room_id: str | None = None,
+                           record_type: str | None = None, limit: int = 50,
+                           authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    if room_id is not None and room_id not in {room.id for room in ROOMS}:
+        raise HTTPException(status_code=422, detail="Unknown room ID")
+    if record_type is not None and record_type not in knowledge_store.RECORD_TYPES:
+        raise HTTPException(status_code=422, detail="Unknown record type")
+    return {"records": knowledge_store.list_knowledge(project_id, room_id, record_type, limit)}
+
+
+@app.get("/api/knowledge/search")
+def search_knowledge_records(q: str, limit: int = 20,
+                             authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    if not q.strip() or len(q) > 200:
+        raise HTTPException(status_code=422, detail="Search query must contain 1-200 characters")
+    return {"records": knowledge_store.search_knowledge(q, limit)}
+
+
+@app.get("/api/knowledge/{record_id}")
+def get_knowledge_record(record_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    result = knowledge_store.get_knowledge(record_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Knowledge record not found")
+    return result
+
+
+@app.post("/api/knowledge/{record_id}/versions")
+def create_knowledge_version(record_id: str, request: KnowledgeVersionCreate,
+                              authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    previous = knowledge_store.get_knowledge(record_id)
+    if previous is None:
+        raise HTTPException(status_code=404, detail="Knowledge record not found")
+    try:
+        result = knowledge_store.create_knowledge(
+            request.title, request.content, previous["record_type"], previous["project_id"],
+            previous["room_id"], request.source_kind, request.source_ref,
+            request.confidence, request.classification, created_by="authenticated_owner_or_service",
+            supersedes_id=record_id
+        )
+    except knowledge_store.KnowledgePayloadTooLarge as exc:
+        raise HTTPException(status_code=422, detail="Knowledge content exceeds 12000 UTF-8 bytes") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return result
 
 

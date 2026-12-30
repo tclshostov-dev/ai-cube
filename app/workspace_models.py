@@ -31,3 +31,25 @@ class HandoffStatusUpdate(BaseModel):
 
 class SessionCreate(BaseModel):
     bootstrap_token: str = Field(min_length=1, max_length=512)
+
+
+class KnowledgeCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: dict
+    record_type: Literal["fact", "decision", "procedure", "observation", "reference"]
+    project_id: str | None = None
+    room_id: str | None = Field(default=None, max_length=64)
+    source_kind: str = Field(default="user_input", min_length=1, max_length=64)
+    source_ref: str | None = Field(default=None, max_length=500)
+    confidence: Literal["low", "medium", "high"] = "medium"
+    classification: Literal["internal", "confidential"] = "internal"
+    supersedes_id: str | None = None
+
+
+class KnowledgeVersionCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    content: dict
+    source_kind: str = Field(default="owner_revision", min_length=1, max_length=64)
+    source_ref: str | None = Field(default=None, max_length=500)
+    confidence: Literal["low", "medium", "high"] = "medium"
+    classification: Literal["internal", "confidential"] = "internal"
