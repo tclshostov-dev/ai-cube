@@ -108,15 +108,16 @@ async def test_proxyapi_rejects_oversized_content():
 
 
 @pytest.mark.asyncio
-async def test_proxyapi_stream_limit_stops_after_first_oversized_chunk():
+async def test_proxyapi_stream_limit_stops_after_first_oversized_chunk(monkeypatch):
+    monkeypatch.setattr("app.adapters.video.proxyapi_adapter.MAX_VIDEO_BYTES", 1_500_000)
     yielded = []
 
     class ChunkStream(httpx.AsyncByteStream):
         async def __aiter__(self):
             yielded.append("first")
-            yield b"x" * 1_000_000
+            yield b"x" * 2_000_000
             yielded.append("second")
-            yield b"x" * 50_000_000
+            yield b"x" * 100
 
     async def handler(request):
         return httpx.Response(200, stream=ChunkStream())
