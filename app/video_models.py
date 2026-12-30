@@ -29,7 +29,7 @@ class VideoJobCreate(BaseModel):
     def valid_model_id(cls, value):
         if not value.strip():
             raise ValueError("model must not be blank")
-        pattern = r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" if "/" in value else r"[A-Za-z0-9_.-]+"
+        pattern = r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*" if "/" in value else r"[A-Za-z0-9][A-Za-z0-9_.-]*"
         if not re.fullmatch(pattern, value):
             raise ValueError("invalid model identifier")
         return value
