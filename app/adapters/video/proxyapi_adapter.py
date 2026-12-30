@@ -1,13 +1,19 @@
-"""ProxyAPI video transport. No network on import; submission disabled by default."""
+"""ProxyAPI video transport. Importing this module never makes network requests.
+
+Submission is disabled unless explicitly enabled by the caller. No automatic
+retry is performed for POST because a timeout can leave provider-side state unknown.
+"""
 import os
 import re
+
 import httpx
 
 BASE_URL = "https://api.proxyapi.ru/v1"
+MODEL_PATTERN = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
 
 
 class ProxyVideoError(RuntimeError):
-    pass
+    """Sanitized provider or transport error."""
 
 
 class ProxyVideoAdapter:
@@ -16,50 +22,68 @@ class ProxyVideoAdapter:
         self._client = http_client
         self._allow_submission = allow_submission
 
-    async def _request(self, method, path, **kwargs):
+    async def _send(self, method, path, **kwargs):
         if not self._key:
             raise ProxyVideoError("ProxyAPI key not configured")
         headers = {"Authorization": f"Bearer {self._key}"}
         try:
             if self._client is not None:
-                response = await self._client.request(method, BASE_URL + path,
-                    headers=headers, timeout=30, follow_redirects=False, **kwargs)
+                response = await self._client.request(
+                    method, BASE_URL + path, headers=headers, timeout=30,
+                    follow_redirects=False, **kwargs
+                )
             else:
                 async with httpx.AsyncClient(timeout=30, follow_redirects=False) as client:
-                    response = await client.request(method, BASE_URL + path,
-                        headers=headers, **kwargs)
+                    response = await client.request(
+                        method, BASE_URL + path, headers=headers, **kwargs
+                    )
         except httpx.RequestError:
-            raise ProxyVideoError("Transport failure; do not retry submissions automatically") from None
+            raise ProxyVideoError(
+                "Transport failure; submission outcome may be unknown; reconcile before retry"
+            ) from None
         if not response.is_success:
             raise ProxyVideoError(f"ProxyAPI HTTP {response.status_code}")
+        return response
+
+    async def _json(self, method, path, **kwargs):
+        response = await self._send(method, path, **kwargs)
         try:
-            return response.json()
+            payload = response.json()
         except ValueError:
             raise ProxyVideoError("Invalid JSON response") from None
+        if not isinstance(payload, dict):
+            raise ProxyVideoError("Unexpected API response")
+        return payload
 
     async def list_models(self):
-        return await self._request("GET", "/videos/models")
+        return await self._json("GET", "/videos/models")
 
-    async def create_text_to_video(self, prompt, model, duration=5, aspect_ratio="16:9"):
+    async def create_text_to_video(self, prompt, model, duration=None, resolution="720p"):
         if not self._allow_submission:
             raise ProxyVideoError("Video submission disabled")
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
             raise ValueError("Invalid prompt")
-        if not isinstance(model, str) or not re.fullmatch(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+", model) or len(model) > 100:
-            raise ValueError("Invalid model")
-        if type(duration) is not int or not 1 <= duration <= 30:
+        if not isinstance(model, str) or len(model) > 100 or not MODEL_PATTERN.fullmatch(model):
+            raise ValueError("Invalid model identifier")
+        if duration is not None and (type(duration) is not int or not 1 <= duration <= 30):
             raise ValueError("Invalid duration")
-        if aspect_ratio not in {"16:9", "9:16", "1:1"}:
-            raise ValueError("Invalid aspect ratio")
-        result = await self._request("POST", "/videos", json={
-            "prompt": prompt, "model": model, "duration": duration,
-            "aspect_ratio": aspect_ratio,
-        })
-        if not isinstance(result, dict) or not isinstance(result.get("id"), str) or not result["id"]:
-            raise ProxyVideoError("Missing job ID; reconcile before retrying")
+        if resolution not in {"480p", "720p", "1080p", "2k", "4k"}:
+            raise ValueError("Invalid resolution")
+        body = {"model": model, "prompt": prompt.strip(), "resolution": resolution}
+        if duration is not None:
+            body["duration"] = duration
+        result = await self._json("POST", "/videos", json=body)
+        if not isinstance(result.get("id"), str) or not result["id"]:
+            raise ProxyVideoError("Missing job ID; reconcile provider state before retry")
         return result
 
     async def get_task(self, task_id):
         if not isinstance(task_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", task_id):
             raise ValueError("Invalid task ID")
-        return await self._request("GET", f"/videos/{task_id}")
+        return await self._json("GET", f"/videos/{task_id}")
+
+    async def get_content(self, task_id):
+        if not isinstance(task_id, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", task_id):
+            raise ValueError("Invalid task ID")
+        response = await self._send("GET", f"/videos/{task_id}/content")
+        return response.content
