@@ -92,3 +92,25 @@ def test_runway_timeout_is_bounded_and_validated():
         RunwayAdapter(api_key="x", timeout_seconds=0)
     with pytest.raises(ValueError):
         RunwayAdapter(api_key="x", timeout_seconds=999)
+
+
+
+@pytest.mark.asyncio
+async def test_runway_stream_limit_stops_after_oversized_chunk():
+    yielded = []
+
+    class ChunkStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yielded.append("oversized")
+            yield b"x" * 2_000_001
+            yielded.append("must-not-be-read")
+            yield b"x"
+
+    async def handler(request):
+        return httpx.Response(200, stream=ChunkStream())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = RunwayAdapter(api_key="test-secret", http_client=client)
+        with pytest.raises(RunwayAPIError, match="size limit"):
+            await adapter.get_task("task-123")
+    assert yielded == ["oversized"]
