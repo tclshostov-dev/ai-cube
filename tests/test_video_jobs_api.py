@@ -102,3 +102,23 @@ def test_proxyapi_video_catalog_requires_configured_key(monkeypatch, tmp_path):
     monkeypatch.delenv("PROXYAPI_KEY", raising=False)
     response = client.get("/api/video/models/proxyapi", headers=HEADERS)
     assert response.status_code == 503
+
+
+
+def test_proxyapi_catalog_is_preserved_as_unmapped_snapshot(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    monkeypatch.setenv("PROXYAPI_KEY", "test-key")
+    raw_catalog = {"data": [{"id": "vendor/model-a", "name": "Model A"}]}
+
+    async def fake_list_models(self):
+        return raw_catalog
+
+    monkeypatch.setattr("app.main.ProxyVideoAdapter.list_models", fake_list_models)
+    response = client.get("/api/video/models/proxyapi", headers=HEADERS)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "proxyapi"
+    assert payload["schema_status"] == "unmapped"
+    assert payload["models"] == []
+    assert payload["raw_catalog"] == raw_catalog
