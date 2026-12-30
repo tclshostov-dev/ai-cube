@@ -82,3 +82,23 @@ async def test_video_catalog_rejects_scalar_json():
         adapter = ProxyVideoAdapter("fake", client)
         with pytest.raises(ProxyVideoError, match="Unexpected API response"):
             await adapter.list_models()
+
+
+
+@pytest.mark.asyncio
+async def test_proxyapi_rejects_bool_duration_and_invalid_model():
+    adapter = ProxyVideoAdapter("fake", allow_submission=True)
+    with pytest.raises(ValueError):
+        await adapter.create_text_to_video("scene", "vendor/model", duration=True)
+    with pytest.raises(ValueError):
+        await adapter.create_text_to_video("scene", "../model")
+
+
+@pytest.mark.asyncio
+async def test_proxyapi_rejects_oversized_content():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=b"x" * (50_000_001))
+    )) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        with pytest.raises(ProxyVideoError, match="size limit"):
+            await adapter.get_content("job-123")
