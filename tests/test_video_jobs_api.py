@@ -164,3 +164,25 @@ def test_video_job_rejects_unknown_resolution(monkeypatch, tmp_path):
         "resolution": "ultra",
     })
     assert response.status_code == 422
+
+
+
+def test_video_job_rejects_blank_prompt_and_unknown_fields(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    blank = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi", "prompt": "   ", "model": "vendor/model"
+    })
+    assert blank.status_code == 422
+    typo = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi", "prompt": "Scene", "model": "vendor/model",
+        "resoluton": "1080p",
+    })
+    assert typo.status_code == 422
+
+
+def test_video_job_rejects_invalid_model_identifier(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi", "prompt": "Scene", "model": "../outside"
+    })
+    assert response.status_code == 422
