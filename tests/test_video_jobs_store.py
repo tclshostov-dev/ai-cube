@@ -17,16 +17,16 @@ def test_create_job_waits_for_approval_and_does_not_submit(isolated_db):
 
 def test_approve_job_changes_state_only(isolated_db):
     job = video_jobs_store.create_video_job("runway", "A cinematic space station", "model-x")
-    approved = video_jobs_store.approve_video_job(job["id"])
+    approved = video_jobs_store.approve_video_job(job["id"], actor_id="owner")
     assert approved["status"] == "approved"
     assert approved["provider_task_id"] is None
 
 
 def test_cannot_approve_twice(isolated_db):
     job = video_jobs_store.create_video_job("runway", "Scene", "model-x")
-    video_jobs_store.approve_video_job(job["id"])
+    video_jobs_store.approve_video_job(job["id"], actor_id="owner")
     with pytest.raises(ValueError):
-        video_jobs_store.approve_video_job(job["id"])
+        video_jobs_store.approve_video_job(job["id"], actor_id="owner")
 
 
 def test_invalid_job_parameters_are_rejected(isolated_db):
