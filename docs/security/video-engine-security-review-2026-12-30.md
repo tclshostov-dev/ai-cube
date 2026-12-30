@@ -16,9 +16,9 @@ Static review of the video request contract, SQLite job store, Runway and ProxyA
 
 ## Remaining risks / not yet solved
 
-1. **Authentication/authorization boundary** — current API accepts either the shared service bearer token or any valid owner session for protected routes. There is no per-route role/permission model. A service token can approve a video job. Approval is not yet a distinct human-owner authorization event.
-2. **Approval is not execution** — `approved` only changes local state. No worker, provider submission, idempotency key, reconciliation loop, or provider callback exists. Do not describe this as a live generation queue.
-3. **ProxyAPI response memory bound** — HTTPX buffers response bodies before the post-read size check. The 50 MB cap prevents returning oversized data but does not fully prevent memory pressure from a malicious/incorrect upstream response. Streaming with incremental byte limits is required before production.
+1. **General authorization boundary** — most protected API routes still accept either the shared service bearer token or a valid owner session; there is no complete per-route role/permission model. The video approval endpoint is a deliberate exception: it requires a valid owner session with role `owner`; the shared service token is rejected. Approval is recorded with the owner actor ID.
+2. **Approval is not execution** — `approved` only changes local state. No worker, provider submission, idempotency key for job creation/submission, reconciliation loop, or provider callback exists. Do not describe this as a live generation queue.
+3. **Response memory bound** — both adapters now use streaming reads, enforce declared Content-Length when present, and stop when incremental decoded bytes exceed the configured limit (2 MB JSON; 50 MB ProxyAPI video content). The accepted body is still accumulated in memory up to that cap; a streaming-to-object-storage design is needed before larger production workloads.
 4. **Provider model capabilities** — model catalog remains intentionally unmapped. Resolution and audio settings are accepted as syntactic options for ProxyAPI but are not checked against an individual model's verified capability descriptor. Do not assume every model supports them.
 5. **SQLite concurrency/deployment** — current store is a single-instance SQLite MVP. Multi-worker/multi-host execution requires a stronger database and queue design.
 6. **Output handling** — no durable object storage, checksum, content-type validation, malware scanning, expiry policy, or signed download flow exists.
