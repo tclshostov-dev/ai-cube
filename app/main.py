@@ -10,7 +10,8 @@ from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyA
 from app.rooms import list_rooms, suggest_room, ROOMS
 from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate,
                                   HandoffStatusUpdate, SessionCreate, KnowledgeCreate, KnowledgeVersionCreate)
-from app import workspace_store, handoff_store, auth_store, knowledge_store
+from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store
+from app.video_models import VideoJobCreate
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -278,3 +279,49 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         return {"reply": result.text}
     except GatewayError as exc:
         raise HTTPException(status_code=502, detail="Could not get a valid response from AI") from exc
+
+
+@app.post("/api/video/jobs")
+def create_video_job(request: VideoJobCreate, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        result = video_jobs_store.create_video_job(
+            request.provider, request.prompt, request.model, request.duration_seconds,
+            request.aspect_ratio, request.project_id
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return result
+
+
+@app.get("/api/video/jobs")
+def list_video_jobs(status: str | None = None, limit: int = 50,
+                    authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        return {"jobs": video_jobs_store.list_video_jobs(status=status, limit=limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/video/jobs/{job_id}")
+def get_video_job(job_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    result = video_jobs_store.get_video_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
+
+
+@app.post("/api/video/jobs/{job_id}/approve")
+def approve_video_job(job_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        result = video_jobs_store.approve_video_job(job_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
