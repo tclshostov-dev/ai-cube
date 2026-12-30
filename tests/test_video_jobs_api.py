@@ -75,11 +75,11 @@ def test_job_cannot_be_approved_twice(monkeypatch, tmp_path):
 def test_unknown_job_and_project_return_404(monkeypatch, tmp_path):
     setup(monkeypatch, tmp_path)
     assert client.get("/api/video/jobs/missing", headers=HEADERS).status_code == 404
-    owner = owner_headers(monkeypatch)
-    assert client.post("/api/video/jobs/missing/approve", headers=owner).status_code == 404
     response = client.post("/api/video/jobs", headers=HEADERS, json={
         "prompt": "Scene", "model": "gen4_turbo", "project_id": "missing"
     })
+    owner = owner_headers(monkeypatch)
+    assert client.post("/api/video/jobs/missing/approve", headers=owner).status_code == 404
     assert response.status_code == 404
 
 
