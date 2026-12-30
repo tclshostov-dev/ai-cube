@@ -1,4 +1,5 @@
 """HTTP entry point for the KHETRA modular monolith."""
+import os
 import secrets
 
 from fastapi import FastAPI, Header, HTTPException
@@ -7,10 +8,11 @@ from pydantic import BaseModel, Field
 from app.config import Settings
 from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyAPIProvider
 from app.rooms import list_rooms, suggest_room, ROOMS
-from app.workspace_models import ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate, HandoffStatusUpdate
-from app import workspace_store, handoff_store
+from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate,
+                                  HandoffStatusUpdate, SessionCreate)
+from app import workspace_store, handoff_store, auth_store
 
-app = FastAPI(title="KHETRA API", version="0.8.0")
+app = FastAPI(title="KHETRA API", version="0.9.0")
 
 
 class ChatRequest(BaseModel):
@@ -21,19 +23,56 @@ class DispatchRequest(BaseModel):
     task: str = Field(min_length=1, max_length=4000)
 
 
+def _bearer_token(authorization):
+    if not authorization or not authorization.startswith("Bearer "):
+        return None
+    return authorization[7:].strip()
+
+
 def require_internal_api_token(authorization: str | None) -> Settings:
     settings = Settings.from_env()
-    if not settings.internal_api_token:
+    token = _bearer_token(authorization)
+    if token and settings.internal_api_token and secrets.compare_digest(token, settings.internal_api_token):
+        return settings
+    if token and auth_store.get_session(token):
+        return settings
+    if not settings.internal_api_token and not os.getenv("KHETRA_OWNER_BOOTSTRAP_TOKEN"):
         raise HTTPException(status_code=503, detail="API authentication is not configured")
-    expected = f"Bearer {settings.internal_api_token}"
-    if not authorization or not secrets.compare_digest(authorization, expected):
-        raise HTTPException(status_code=401, detail="Unauthorized")
-    return settings
+    raise HTTPException(status_code=401, detail="Unauthorized")
 
 
 @app.get("/health")
 async def health():
     return {"status": "ok", "service": "KHETRA"}
+
+
+@app.post("/api/auth/session")
+def create_session(request: SessionCreate):
+    expected = os.getenv("KHETRA_OWNER_BOOTSTRAP_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Owner session bootstrap is not configured")
+    session = auth_store.create_owner_session(request.bootstrap_token, expected)
+    if session is None:
+        raise HTTPException(status_code=401, detail="Unauthorized")
+    return session
+
+
+@app.delete("/api/auth/session")
+def revoke_current_session(authorization: str | None = Header(default=None)):
+    token = _bearer_token(authorization)
+    if not token or not auth_store.revoke_session(token):
+        raise HTTPException(status_code=401, detail="Invalid or already revoked session")
+    return {"revoked": True}
+
+
+@app.get("/api/auth/me")
+def current_identity(authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if session:
+        return session
+    return {"user_id": "service", "role": "service"}
 
 
 @app.get("/api/rooms")
