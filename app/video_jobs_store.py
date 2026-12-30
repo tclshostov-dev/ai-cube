@@ -45,7 +45,7 @@ def _serialize(row):
 
 def create_video_job(provider, prompt, model, duration_seconds=5, aspect_ratio="1280:720",
                      project_id=None):
-    if provider != "runway":
+    if provider not in {"runway", "proxyapi"}:
         raise ValueError("Unsupported video provider")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
         raise ValueError("Prompt must contain 1-4000 characters")
