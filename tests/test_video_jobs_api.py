@@ -1,0 +1,76 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+client = TestClient(app)
+HEADERS = {"Authorization": "Bearer video-test-token"}
+
+
+def setup(monkeypatch, tmp_path):
+    monkeypatch.setenv("KHETRA_API_TOKEN", "video-test-token")
+    monkeypatch.setenv("KHETRA_DB_PATH", str(tmp_path / "video-api.sqlite3"))
+
+
+def create_job(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    return client.post("/api/video/jobs", headers=HEADERS, json={
+        "prompt": "A cinematic spacecraft above an ocean",
+        "model": "gen4_turbo",
+    })
+
+
+def test_video_routes_require_authentication(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    assert client.get("/api/video/jobs").status_code == 401
+    assert client.post("/api/video/jobs", json={
+        "prompt": "Scene", "model": "gen4_turbo"
+    }).status_code == 401
+
+
+def test_create_list_get_and_approve_are_local_only(monkeypatch, tmp_path):
+    response = create_job(monkeypatch, tmp_path)
+    assert response.status_code == 200
+    job = response.json()
+    assert job["status"] == "awaiting_approval"
+    assert job["provider_task_id"] is None
+    assert job["output_url"] is None
+
+    listed = client.get("/api/video/jobs", headers=HEADERS)
+    assert listed.status_code == 200
+    assert listed.json()["jobs"][0]["id"] == job["id"]
+
+    fetched = client.get(f"/api/video/jobs/{job['id']}", headers=HEADERS)
+    assert fetched.status_code == 200
+    assert fetched.json()["status"] == "awaiting_approval"
+
+    approved = client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS)
+    assert approved.status_code == 200
+    assert approved.json()["status"] == "approved"
+    assert approved.json()["provider_task_id"] is None
+
+
+def test_job_cannot_be_approved_twice(monkeypatch, tmp_path):
+    job = create_job(monkeypatch, tmp_path).json()
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS).status_code == 200
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS).status_code == 409
+
+
+def test_unknown_job_and_project_return_404(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    assert client.get("/api/video/jobs/missing", headers=HEADERS).status_code == 404
+    assert client.post("/api/video/jobs/missing/approve", headers=HEADERS).status_code == 404
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "prompt": "Scene", "model": "gen4_turbo", "project_id": "missing"
+    })
+    assert response.status_code == 404
+
+
+def test_video_job_validation_and_status_filter(monkeypatch, tmp_path):
+    created = create_job(monkeypatch, tmp_path)
+    assert created.status_code == 200
+    invalid = client.post("/api/video/jobs", headers=HEADERS, json={
+        "prompt": "Scene", "model": "gen4_turbo", "duration_seconds": 31
+    })
+    assert invalid.status_code == 422
+    filtered = client.get("/api/video/jobs", headers=HEADERS, params={"status": "not-a-status"})
+    assert filtered.status_code == 422
