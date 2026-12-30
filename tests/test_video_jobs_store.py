@@ -40,3 +40,13 @@ def test_list_jobs_can_filter_by_status(isolated_db):
     video_jobs_store.create_video_job("runway", "Scene", "model-x")
     assert len(video_jobs_store.list_video_jobs(status="awaiting_approval")) == 1
     assert video_jobs_store.list_video_jobs(status="approved") == []
+
+
+def test_create_job_supports_proxyapi_without_submission(isolated_db):
+    job = video_jobs_store.create_video_job(
+        "proxyapi", "A cinematic space station", "bytedance/seedance-2.6"
+    )
+    assert job["provider"] == "proxyapi"
+    assert job["status"] == "awaiting_approval"
+    assert job["provider_task_id"] is None
+    assert job["output_url"] is None
