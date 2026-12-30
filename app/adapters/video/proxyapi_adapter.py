@@ -51,7 +51,7 @@ class ProxyVideoAdapter:
             payload = response.json()
         except ValueError:
             raise ProxyVideoError("Invalid JSON response") from None
-        if not isinstance(payload, dict):
+        if not isinstance(payload, (dict, list)):
             raise ProxyVideoError("Unexpected API response")
         return payload
 
