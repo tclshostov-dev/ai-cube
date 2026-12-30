@@ -75,3 +75,20 @@ async def test_invalid_input_is_rejected_without_request():
         await adapter.create_text_to_video("", "seedance2_5")
     with pytest.raises(ValueError):
         await adapter.get_task("../secret")
+
+
+
+@pytest.mark.asyncio
+async def test_runway_rejects_bool_duration_and_invalid_ratio():
+    adapter = RunwayAdapter(api_key="test-secret")
+    with pytest.raises(ValueError):
+        await adapter.create_text_to_video("scene", "gen4_turbo", duration=True)
+    with pytest.raises(ValueError):
+        await adapter.create_text_to_video("scene", "gen4_turbo", ratio="../etc")
+
+
+def test_runway_timeout_is_bounded_and_validated():
+    with pytest.raises(ValueError):
+        RunwayAdapter(api_key="x", timeout_seconds=0)
+    with pytest.raises(ValueError):
+        RunwayAdapter(api_key="x", timeout_seconds=999)
