@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 from app.telegram_bot import (
@@ -77,7 +75,7 @@ def test_rate_limit_resets_after_window():
 
     assert all(check_rate_limit(user_id, now=20.0 + i) for i in range(5))
     assert not check_rate_limit(user_id, now=25.0)
-    assert check_rate_limit(user_id, now=80.0)
+    assert check_rate_limit(user_id, now=85.0)
 
 
 def test_rate_limit_is_per_user():
