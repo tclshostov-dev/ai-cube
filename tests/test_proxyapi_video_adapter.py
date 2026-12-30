@@ -127,3 +127,31 @@ async def test_proxyapi_stream_limit_stops_after_first_oversized_chunk(monkeypat
         with pytest.raises(ProxyVideoError, match="size limit"):
             await adapter.get_content("job-123")
     assert yielded == ["first"]
+
+
+
+@pytest.mark.asyncio
+async def test_proxyapi_declared_oversize_rejected_before_stream(monkeypatch):
+    monkeypatch.setattr("app.adapters.video.proxyapi_adapter.MAX_VIDEO_BYTES", 10)
+    class NeverRead(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            pytest.fail("body must not be read when Content-Length exceeds limit")
+            yield b""
+
+    async def handler(request):
+        return httpx.Response(200, headers={"Content-Length": "11"}, stream=NeverRead())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        with pytest.raises(ProxyVideoError, match="size limit"):
+            await adapter.get_content("job-123")
+
+
+@pytest.mark.asyncio
+async def test_proxyapi_exact_limit_body_is_accepted(monkeypatch):
+    monkeypatch.setattr("app.adapters.video.proxyapi_adapter.MAX_VIDEO_BYTES", 4)
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=b"1234")
+    )) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        assert await adapter.get_content("job-123") == b"1234"
