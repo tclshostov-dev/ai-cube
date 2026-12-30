@@ -104,3 +104,25 @@ async def test_proxyapi_rejects_oversized_content():
         adapter = ProxyVideoAdapter("fake", client)
         with pytest.raises(ProxyVideoError, match="size limit"):
             await adapter.get_content("job-123")
+
+
+
+@pytest.mark.asyncio
+async def test_proxyapi_stream_limit_stops_after_first_oversized_chunk():
+    yielded = []
+
+    class ChunkStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            yielded.append("first")
+            yield b"x" * 1_000_000
+            yielded.append("second")
+            yield b"x" * 50_000_000
+
+    async def handler(request):
+        return httpx.Response(200, stream=ChunkStream())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        with pytest.raises(ProxyVideoError, match="size limit"):
+            await adapter.get_content("job-123")
+    assert yielded == ["first"]
