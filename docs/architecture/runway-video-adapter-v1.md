@@ -51,3 +51,13 @@ Add authenticated API tests for the video-job endpoints, then implement a separa
 - Creating or approving a job remains local-only; no provider submission is triggered.
 - ProxyAPI model identifiers are stored as supplied. Capability validation and provider execution are separate future increments.
 - Automated tests cover creation of a ProxyAPI job without network activity.
+
+
+## Provider model catalog — increment 2
+
+- Added authenticated GET /api/video/models/proxyapi.
+- The endpoint retrieves the live model catalog through GET /v1/videos/models using the server-side PROXYAPI_KEY.
+- The provider catalog is returned without assuming an undocumented response schema; the API wraps it with the provider identifier.
+- Missing credentials fail closed with HTTP 503. Provider transport/API failures return a sanitized HTTP 502.
+- The endpoint is read-only and does not submit a generation job.
+- No live catalog request is made during automated tests.
