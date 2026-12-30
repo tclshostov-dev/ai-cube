@@ -1,6 +1,7 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app import workspace_store
 
 client = TestClient(app)
 HEADERS = {"Authorization": "Bearer video-test-token"}
@@ -9,6 +10,14 @@ HEADERS = {"Authorization": "Bearer video-test-token"}
 def setup(monkeypatch, tmp_path):
     monkeypatch.setenv("KHETRA_API_TOKEN", "video-test-token")
     monkeypatch.setenv("KHETRA_DB_PATH", str(tmp_path / "video-api.sqlite3"))
+
+
+def owner_headers(monkeypatch):
+    monkeypatch.setenv("KHETRA_OWNER_BOOTSTRAP_TOKEN", "owner-bootstrap-test")
+    monkeypatch.delenv("KHETRA_API_TOKEN", raising=False)
+    created = client.post("/api/auth/session", json={"bootstrap_token": "owner-bootstrap-test"})
+    assert created.status_code == 200
+    return {"Authorization": f"Bearer {created.json()['access_token']}"}
 
 
 def create_job(monkeypatch, tmp_path):
@@ -43,16 +52,24 @@ def test_create_list_get_and_approve_are_local_only(monkeypatch, tmp_path):
     assert fetched.status_code == 200
     assert fetched.json()["status"] == "awaiting_approval"
 
-    approved = client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS)
+    owner = owner_headers(monkeypatch)
+    approved = client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner)
     assert approved.status_code == 200
     assert approved.json()["status"] == "approved"
     assert approved.json()["provider_task_id"] is None
+    with workspace_store._connection() as connection:
+        audit = connection.execute(
+            "SELECT actor_id FROM video_job_approvals WHERE job_id = ?", (job["id"],)
+        ).fetchall()
+    assert len(audit) == 1
+    assert audit[0]["actor_id"] == "owner"
 
 
 def test_job_cannot_be_approved_twice(monkeypatch, tmp_path):
     job = create_job(monkeypatch, tmp_path).json()
-    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS).status_code == 200
-    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS).status_code == 409
+    owner = owner_headers(monkeypatch)
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner).status_code == 200
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner).status_code == 409
 
 
 def test_unknown_job_and_project_return_404(monkeypatch, tmp_path):
@@ -186,3 +203,17 @@ def test_video_job_rejects_invalid_model_identifier(monkeypatch, tmp_path):
         "provider": "proxyapi", "prompt": "Scene", "model": "../outside"
     })
     assert response.status_code == 422
+
+
+
+def test_service_token_cannot_approve_video_job(monkeypatch, tmp_path):
+    job = create_job(monkeypatch, tmp_path).json()
+    response = client.post(f"/api/video/jobs/{job['id']}/approve", headers=HEADERS)
+    assert response.status_code == 403
+    fetched = client.get(f"/api/video/jobs/{job['id']}", headers=HEADERS)
+    assert fetched.json()["status"] == "awaiting_approval"
+    with workspace_store._connection() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) AS count FROM video_job_approvals WHERE job_id = ?", (job["id"],)
+        ).fetchone()["count"]
+    assert count == 0
