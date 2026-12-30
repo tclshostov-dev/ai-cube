@@ -6,11 +6,11 @@ from pydantic import BaseModel, Field
 
 from app.config import Settings
 from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyAPIProvider
-from app.rooms import list_rooms, suggest_room
-from app.workspace_models import ProjectCreate, TaskCreate, TaskStatusUpdate
-from app import workspace_store
+from app.rooms import list_rooms, suggest_room, ROOMS
+from app.workspace_models import ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate, HandoffStatusUpdate
+from app import workspace_store, handoff_store
 
-app = FastAPI(title="KHETRA API", version="0.7.0")
+app = FastAPI(title="KHETRA API", version="0.8.0")
 
 
 class ChatRequest(BaseModel):
@@ -107,6 +107,50 @@ def task_events(task_id: str, authorization: str | None = Header(default=None)):
     if result is None:
         raise HTTPException(status_code=404, detail="Task not found")
     return {"events": result}
+
+
+@app.post("/api/tasks/{task_id}/handoffs")
+def create_handoff(task_id: str, request: HandoffCreate, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    room_ids = {room.id for room in ROOMS}
+    if request.source_room not in room_ids or request.destination_room not in room_ids:
+        raise HTTPException(status_code=422, detail="Unknown room ID")
+    if request.source_room == request.destination_room:
+        raise HTTPException(status_code=422, detail="Source and destination rooms must differ")
+    try:
+        result = handoff_store.create_handoff(
+            task_id, request.source_room, request.destination_room,
+            request.schema_version, request.payload
+        )
+    except handoff_store.PayloadTooLarge as exc:
+        raise HTTPException(status_code=422, detail="Handoff payload exceeds 16000 UTF-8 bytes") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return result
+
+
+@app.get("/api/tasks/{task_id}/handoffs")
+def list_handoffs(task_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    result = handoff_store.list_handoffs(task_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    return {"handoffs": result}
+
+
+@app.patch("/api/handoffs/{handoff_id}/status")
+def update_handoff_status(handoff_id: str, request: HandoffStatusUpdate,
+                          authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        result = handoff_store.update_handoff_status(handoff_id, request.status)
+    except handoff_store.InvalidHandoffTransition as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except handoff_store.ConcurrentHandoffUpdate as exc:
+        raise HTTPException(status_code=409, detail="Handoff changed concurrently; reload and retry") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Handoff not found")
+    return result
 
 
 @app.post("/api/chat")
