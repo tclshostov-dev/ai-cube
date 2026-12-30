@@ -74,3 +74,19 @@ def test_video_job_validation_and_status_filter(monkeypatch, tmp_path):
     assert invalid.status_code == 422
     filtered = client.get("/api/video/jobs", headers=HEADERS, params={"status": "not-a-status"})
     assert filtered.status_code == 422
+
+
+def test_create_proxyapi_job_is_local_only(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi",
+        "prompt": "A cinematic spacecraft above an ocean",
+        "model": "bytedance/seedance-2.6",
+        "duration_seconds": 5,
+    })
+    assert response.status_code == 200
+    job = response.json()
+    assert job["provider"] == "proxyapi"
+    assert job["status"] == "awaiting_approval"
+    assert job["provider_task_id"] is None
+    assert job["output_url"] is None
