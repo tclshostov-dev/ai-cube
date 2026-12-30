@@ -50,3 +50,11 @@ The ProxyAPI adapter's direct submission method accepts prompt, model, duration 
 6. Run mocked integration tests, then a separately approved live smoke test and deployment.
 
 Reference: https://proxyapi.ru/docs/video-generation
+
+## Provider-neutral capability contract — increment 3
+
+- Added `app/video_capabilities.py` with normalized model descriptors, optional capability fields and a provider catalog snapshot.
+- Capability values remain `null`/unknown until explicitly verified. The contract does not infer support from model names or apply provider-wide defaults.
+- Unmapped provider catalog payloads can be preserved as raw data while the mapping is developed.
+- Automated tests cover unknown capabilities, explicitly supplied capabilities, raw catalog preservation and rejection of undeclared fields.
+- This is a data contract only. It does not yet parse the live ProxyAPI catalog, validate job requests against model capabilities, submit jobs, or connect to HQ.
