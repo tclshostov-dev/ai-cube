@@ -122,3 +122,45 @@ def test_proxyapi_catalog_is_preserved_as_unmapped_snapshot(monkeypatch, tmp_pat
     assert payload["schema_status"] == "unmapped"
     assert payload["models"] == []
     assert payload["raw_catalog"] == raw_catalog
+
+
+
+def test_proxyapi_job_persists_optional_video_settings(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi",
+        "prompt": "A cinematic spacecraft above an ocean",
+        "model": "bytedance/seedance-2.6",
+        "resolution": "1080p",
+        "generate_audio": True,
+    })
+    assert response.status_code == 200
+    job = response.json()
+    assert job["resolution"] == "1080p"
+    assert job["generate_audio"] is True
+
+    fetched = client.get(f"/api/video/jobs/{job['id']}", headers=HEADERS)
+    assert fetched.status_code == 200
+    assert fetched.json()["generate_audio"] is True
+
+
+def test_runway_rejects_proxyapi_only_options(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "runway",
+        "prompt": "Scene",
+        "model": "gen4_turbo",
+        "resolution": "1080p",
+    })
+    assert response.status_code == 422
+
+
+def test_video_job_rejects_unknown_resolution(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    response = client.post("/api/video/jobs", headers=HEADERS, json={
+        "provider": "proxyapi",
+        "prompt": "Scene",
+        "model": "vendor/model",
+        "resolution": "ultra",
+    })
+    assert response.status_code == 422
