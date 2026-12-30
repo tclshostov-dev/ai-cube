@@ -5,7 +5,7 @@ import re
 import httpx
 
 BASE_URL = "https://api.proxyapi.ru/v1"
-MODEL_PATTERN = re.compile(r"[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+")
+MODEL_PATTERN = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*/[a-zA-Z0-9][a-zA-Z0-9_.-]*")
 TASK_ID_PATTERN = re.compile(r"[a-zA-Z0-9_-]{1,128}")
 MAX_JSON_BYTES = 2_000_000
 MAX_VIDEO_BYTES = 50_000_000
