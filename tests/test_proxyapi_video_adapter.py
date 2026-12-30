@@ -62,3 +62,23 @@ async def test_invalid_task_id_rejected():
     adapter = ProxyVideoAdapter("fake")
     with pytest.raises(ValueError):
         await adapter.get_task("../other")
+
+
+
+@pytest.mark.asyncio
+async def test_video_catalog_accepts_top_level_array():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json=[{"id": "vendor/model-a"}])
+    )) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        assert await adapter.list_models() == [{"id": "vendor/model-a"}]
+
+
+@pytest.mark.asyncio
+async def test_video_catalog_rejects_scalar_json():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json="unexpected")
+    )) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        with pytest.raises(ProxyVideoError, match="Unexpected API response"):
+            await adapter.list_models()
