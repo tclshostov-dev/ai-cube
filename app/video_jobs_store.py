@@ -1,5 +1,4 @@
 """Persistent video-job queue. Creating a job never calls an external provider."""
-import json
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -24,6 +23,8 @@ def initialize_video_jobs_store():
             model TEXT NOT NULL,
             duration_seconds INTEGER NOT NULL CHECK(duration_seconds BETWEEN 1 AND 30),
             aspect_ratio TEXT NOT NULL,
+            resolution TEXT,
+            generate_audio INTEGER CHECK(generate_audio IN (0, 1) OR generate_audio IS NULL),
             status TEXT NOT NULL CHECK(status IN (
                 'awaiting_approval', 'approved', 'submitted', 'running',
                 'succeeded', 'failed', 'cancelled'
@@ -34,19 +35,37 @@ def initialize_video_jobs_store():
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL
         )""")
+        # Additive migration for databases created before provider-neutral options existed.
+        columns = {row["name"] for row in connection.execute("PRAGMA table_info(video_jobs)")}
+        if "resolution" not in columns:
+            connection.execute("ALTER TABLE video_jobs ADD COLUMN resolution TEXT")
+        if "generate_audio" not in columns:
+            connection.execute(
+                "ALTER TABLE video_jobs ADD COLUMN generate_audio INTEGER "
+                "CHECK(generate_audio IN (0, 1) OR generate_audio IS NULL)"
+            )
         connection.execute(
             "CREATE INDEX IF NOT EXISTS idx_video_jobs_status_created ON video_jobs(status, created_at)"
         )
 
 
 def _serialize(row):
-    return dict(row) if row else None
+    result = dict(row) if row else None
+    if result is not None and result.get("generate_audio") is not None:
+        result["generate_audio"] = bool(result["generate_audio"])
+    return result
 
 
 def create_video_job(provider, prompt, model, duration_seconds=5, aspect_ratio="1280:720",
-                     project_id=None):
+                     project_id=None, resolution=None, generate_audio=None):
     if provider not in {"runway", "proxyapi"}:
         raise ValueError("Unsupported video provider")
+    if provider == "runway" and (resolution is not None or generate_audio is not None):
+        raise ValueError("resolution and generate_audio are not enabled for the Runway adapter")
+    if resolution not in {None, "480p", "720p", "1080p", "2k", "4k"}:
+        raise ValueError("Unsupported video resolution")
+    if generate_audio is not None and not isinstance(generate_audio, bool):
+        raise ValueError("generate_audio must be a boolean or null")
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
         raise ValueError("Prompt must contain 1-4000 characters")
     if not isinstance(model, str) or not model.strip() or len(model) > 100:
@@ -61,6 +80,7 @@ def create_video_job(provider, prompt, model, duration_seconds=5, aspect_ratio="
         "id": str(uuid4()), "project_id": project_id, "provider": provider,
         "prompt": prompt.strip(), "model": model.strip(),
         "duration_seconds": duration_seconds, "aspect_ratio": aspect_ratio,
+        "resolution": resolution, "generate_audio": generate_audio,
         "status": "awaiting_approval", "provider_task_id": None, "output_url": None,
         "error_code": None, "created_at": now, "updated_at": now,
     }
@@ -71,8 +91,15 @@ def create_video_job(provider, prompt, model, duration_seconds=5, aspect_ratio="
             return None
         connection.execute("""INSERT INTO video_jobs
             (id, project_id, provider, prompt, model, duration_seconds, aspect_ratio,
-             status, provider_task_id, output_url, error_code, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""", tuple(record.values()))
+             resolution, generate_audio, status, provider_task_id, output_url, error_code,
+             created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (record["id"], record["project_id"], record["provider"], record["prompt"],
+             record["model"], record["duration_seconds"], record["aspect_ratio"],
+             record["resolution"],
+             None if record["generate_audio"] is None else int(record["generate_audio"]),
+             record["status"], record["provider_task_id"], record["output_url"],
+             record["error_code"], record["created_at"], record["updated_at"]))
     return record
 
 
