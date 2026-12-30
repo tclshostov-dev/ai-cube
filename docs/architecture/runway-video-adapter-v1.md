@@ -28,3 +28,17 @@ Only `awaiting_approval` and `approved` are implemented in this increment. Appro
 
 ## Next increment
 Add authenticated API tests for the video-job endpoints, then implement a separately gated worker, bounded polling and media storage handoff after review.
+
+## ProxyAPI video transport
+
+- `app/adapters/video/proxyapi_adapter.py` implements the documented ProxyAPI video endpoints:
+  - `GET /v1/videos/models`
+  - `POST /v1/videos`
+  - `GET /v1/videos/{id}`
+  - `GET /v1/videos/{id}/content`
+- Uses the existing server-side `PROXYAPI_KEY`; no key is stored in source control.
+- Request fields follow the current ProxyAPI documentation: `model`, `prompt`, `resolution`, and optional `duration`. Model capabilities determine accepted combinations.
+- Submission is disabled by default and requires an explicit constructor opt-in. Network errors on submission are treated as an unknown outcome; the adapter does not retry automatically.
+- All tests use mocked HTTP responses. No live provider calls or generated media are involved.
+- The ProxyAPI adapter is not yet wired into the persistent video-job queue or KHETRA HQ. The existing queue still accepts the Runway provider only.
+- Reference: https://proxyapi.ru/docs/video-generation
