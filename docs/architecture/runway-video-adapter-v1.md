@@ -42,3 +42,12 @@ Add authenticated API tests for the video-job endpoints, then implement a separa
 - All tests use mocked HTTP responses. No live provider calls or generated media are involved.
 - The ProxyAPI adapter is not yet wired into the persistent video-job queue or KHETRA HQ. The existing queue still accepts the Runway provider only.
 - Reference: https://proxyapi.ru/docs/video-generation
+
+
+## Unified provider queue — increment 1
+
+- The local video-job request accepts `runway` and `proxyapi` provider identifiers.
+- Both providers use the same persisted job record and authenticated queue endpoints.
+- Creating or approving a job remains local-only; no provider submission is triggered.
+- ProxyAPI model identifiers are stored as supplied. Capability validation and provider execution are separate future increments.
+- Automated tests cover creation of a ProxyAPI job without network activity.
