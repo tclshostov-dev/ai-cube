@@ -1,0 +1,43 @@
+import httpx
+import pytest
+from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
+
+
+@pytest.mark.asyncio
+async def test_submission_disabled():
+    def handler(request):
+        pytest.fail("Unexpected network request")
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = ProxyVideoAdapter("fake", client)
+        with pytest.raises(ProxyVideoError, match="disabled"):
+            await adapter.create_text_to_video("test", "runway/gen-4.5")
+
+
+@pytest.mark.asyncio
+async def test_video_flow():
+    def handler(request):
+        assert request.headers["Authorization"] == "Bearer fake"
+        assert request.url.host == "api.proxyapi.ru"
+        if request.method == "POST":
+            assert request.url.path == "/v1/videos"
+            return httpx.Response(200, json={"id": "job-123", "status": "pending"})
+        if request.url.path == "/v1/videos/models":
+            return httpx.Response(200, json={"data": []})
+        assert request.url.path == "/v1/videos/job-123"
+        return httpx.Response(200, json={"status": "completed"})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = ProxyVideoAdapter("fake", client, allow_submission=True)
+        assert await adapter.list_models() == {"data": []}
+        job = await adapter.create_text_to_video("test", "runway/gen-4.5")
+        assert (await adapter.get_task(job["id"]))["status"] == "completed"
+
+
+@pytest.mark.asyncio
+async def test_error_redaction():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(401, text="fake-secret")
+    )) as client:
+        adapter = ProxyVideoAdapter("fake-secret", client)
+        with pytest.raises(ProxyVideoError, match="HTTP 401") as exc:
+            await adapter.list_models()
+        assert "fake-secret" not in str(exc.value)
