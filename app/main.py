@@ -303,7 +303,8 @@ def create_video_job(request: VideoJobCreate, authorization: str | None = Header
     try:
         result = video_jobs_store.create_video_job(
             request.provider, request.prompt, request.model, request.duration_seconds,
-            request.aspect_ratio, request.project_id
+            request.aspect_ratio, request.project_id,
+            request.resolution, request.generate_audio
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
