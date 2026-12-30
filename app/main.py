@@ -13,6 +13,7 @@ from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, H
 from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store
 from app.video_models import VideoJobCreate
 from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
+from app.video_capabilities import ProviderCatalogSnapshot
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -291,7 +292,10 @@ async def proxyapi_video_models(authorization: str | None = Header(default=None)
         catalog = await ProxyVideoAdapter(api_key=settings.proxyapi_key).list_models()
     except ProxyVideoError as exc:
         raise HTTPException(status_code=502, detail="Could not retrieve ProxyAPI video catalog") from exc
-    return {"provider": "proxyapi", "catalog": catalog}
+    snapshot = ProviderCatalogSnapshot(
+        provider="proxyapi", schema_status="unmapped", models=[], raw_catalog=catalog
+    )
+    return snapshot.model_dump()
 
 @app.post("/api/video/jobs")
 def create_video_job(request: VideoJobCreate, authorization: str | None = Header(default=None)):
