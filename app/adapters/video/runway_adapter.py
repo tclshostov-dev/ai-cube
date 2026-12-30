@@ -8,6 +8,7 @@ import httpx
 API_BASE_URL = "https://api.dev.runwayml.com/v1"
 API_VERSION = "2024-11-06"
 TASK_ID_PATTERN = re.compile(r"[A-Za-z0-9_-]{1,128}")
+MAX_JSON_BYTES = 2_000_000
 
 
 class RunwayNotConfiguredError(RuntimeError):
@@ -44,13 +45,13 @@ class RunwayAdapter:
                 if not response.is_success:
                     raise RunwayAPIError(f"Runway API returned HTTP {response.status_code}")
                 declared = response.headers.get("content-length")
-                if declared and declared.isdigit() and int(declared) > 2_000_000:
+                if declared and declared.isdigit() and int(declared) > MAX_JSON_BYTES:
                     raise RunwayAPIError("Runway API response exceeds size limit")
                 chunks = []
                 total = 0
                 async for chunk in response.aiter_bytes():
                     total += len(chunk)
-                    if total > 2_000_000:
+                    if total > MAX_JSON_BYTES:
                         raise RunwayAPIError("Runway API response exceeds size limit")
                     chunks.append(chunk)
                 return b"".join(chunks)
