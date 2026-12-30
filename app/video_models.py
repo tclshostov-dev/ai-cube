@@ -8,4 +8,4 @@ class VideoJobCreate(BaseModel):
     duration_seconds: int = Field(default=5, strict=True, ge=1, le=30)
     aspect_ratio: str = Field(default="1280:720", pattern=r"^(1280:720|720:1280|960:960)$")
     project_id: str | None = None
-    provider: str = Field(default="runway", pattern=r"^runway$")
+    provider: str = Field(default="runway", pattern=r"^(runway|proxyapi)$")
