@@ -114,3 +114,33 @@ async def test_runway_stream_limit_stops_after_oversized_chunk():
         with pytest.raises(RunwayAPIError, match="size limit"):
             await adapter.get_task("task-123")
     assert yielded == ["oversized"]
+
+
+
+@pytest.mark.asyncio
+async def test_runway_declared_oversize_rejected_before_stream(monkeypatch):
+    monkeypatch.setattr("app.adapters.video.runway_adapter.MAX_JSON_BYTES", 10)
+    class NeverRead(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            pytest.fail("body must not be read when Content-Length exceeds limit")
+            yield b""
+
+    async def handler(request):
+        return httpx.Response(200, headers={"Content-Length": "11"}, stream=NeverRead())
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        adapter = RunwayAdapter(api_key="test-secret", http_client=client)
+        with pytest.raises(RunwayAPIError, match="size limit"):
+            await adapter.get_task("task-123")
+
+
+@pytest.mark.asyncio
+async def test_runway_exact_limit_json_is_accepted(monkeypatch):
+    import json
+    body = json.dumps({"id": "task-123"}).encode()
+    monkeypatch.setattr("app.adapters.video.runway_adapter.MAX_JSON_BYTES", len(body))
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, content=body)
+    )) as client:
+        adapter = RunwayAdapter(api_key="test-secret", http_client=client)
+        assert await adapter.get_task("task-123") == {"id": "task-123"}
