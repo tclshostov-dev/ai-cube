@@ -90,3 +90,15 @@ def test_create_proxyapi_job_is_local_only(monkeypatch, tmp_path):
     assert job["status"] == "awaiting_approval"
     assert job["provider_task_id"] is None
     assert job["output_url"] is None
+
+
+def test_proxyapi_video_catalog_requires_authentication(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    assert client.get("/api/video/models/proxyapi").status_code == 401
+
+
+def test_proxyapi_video_catalog_requires_configured_key(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    monkeypatch.delenv("PROXYAPI_KEY", raising=False)
+    response = client.get("/api/video/models/proxyapi", headers=HEADERS)
+    assert response.status_code == 503
