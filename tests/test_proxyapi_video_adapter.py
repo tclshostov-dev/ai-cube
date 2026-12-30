@@ -92,6 +92,8 @@ async def test_proxyapi_rejects_bool_duration_and_invalid_model():
         await adapter.create_text_to_video("scene", "vendor/model", duration=True)
     with pytest.raises(ValueError):
         await adapter.create_text_to_video("scene", "../model")
+    with pytest.raises(ValueError):
+        await adapter.create_text_to_video("scene", "vendor/..")
 
 
 @pytest.mark.asyncio
