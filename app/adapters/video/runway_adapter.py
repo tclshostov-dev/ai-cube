@@ -36,24 +36,35 @@ class RunwayAdapter:
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> dict[str, Any]:
         headers = self._headers()
+        async def read_limited(client):
+            async with client.stream(
+                method, f"{API_BASE_URL}{path}", headers=headers,
+                timeout=self._timeout, follow_redirects=False, **kwargs
+            ) as response:
+                if not response.is_success:
+                    raise RunwayAPIError(f"Runway API returned HTTP {response.status_code}")
+                declared = response.headers.get("content-length")
+                if declared and declared.isdigit() and int(declared) > 2_000_000:
+                    raise RunwayAPIError("Runway API response exceeds size limit")
+                chunks = []
+                total = 0
+                async for chunk in response.aiter_bytes():
+                    total += len(chunk)
+                    if total > 2_000_000:
+                        raise RunwayAPIError("Runway API response exceeds size limit")
+                    chunks.append(chunk)
+                return b"".join(chunks)
+
         try:
             if self._client is not None:
-                response = await self._client.request(
-                    method, f"{API_BASE_URL}{path}", headers=headers,
-                    timeout=self._timeout, follow_redirects=False, **kwargs
-                )
+                response_body = await read_limited(self._client)
             else:
                 async with httpx.AsyncClient(timeout=self._timeout, follow_redirects=False) as client:
-                    response = await client.request(method, f"{API_BASE_URL}{path}",
-                                                    headers=headers, **kwargs)
+                    response_body = await read_limited(client)
         except httpx.RequestError:
             raise RunwayAPIError("Runway transport failure") from None
-        if not response.is_success:
-            raise RunwayAPIError(f"Runway API returned HTTP {response.status_code}")
-        if len(response.content) > 2_000_000:
-            raise RunwayAPIError("Runway API response exceeds size limit")
         try:
-            payload = response.json()
+            payload = __import__("json").loads(response_body)
         except ValueError:
             raise RunwayAPIError("Runway API returned invalid JSON") from None
         if not isinstance(payload, dict):
