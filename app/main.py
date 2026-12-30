@@ -334,9 +334,12 @@ def get_video_job(job_id: str, authorization: str | None = Header(default=None))
 
 @app.post("/api/video/jobs/{job_id}/approve")
 def approve_video_job(job_id: str, authorization: str | None = Header(default=None)):
-    require_internal_api_token(authorization)
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
     try:
-        result = video_jobs_store.approve_video_job(job_id)
+        result = video_jobs_store.approve_video_job(job_id, actor_id=session["user_id"])
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if result is None:
