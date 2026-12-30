@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
@@ -10,26 +12,38 @@ async def test_submission_disabled():
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = ProxyVideoAdapter("fake", client)
         with pytest.raises(ProxyVideoError, match="disabled"):
-            await adapter.create_text_to_video("test", "runway/gen-4.5")
+            await adapter.create_text_to_video("test", "bytedance/seedance-2.6")
 
 
 @pytest.mark.asyncio
-async def test_video_flow():
+async def test_documented_video_flow_and_content():
     def handler(request):
         assert request.headers["Authorization"] == "Bearer fake"
         assert request.url.host == "api.proxyapi.ru"
         if request.method == "POST":
             assert request.url.path == "/v1/videos"
+            body = json.loads(request.content)
+            assert body == {
+                "model": "bytedance/seedance-2.6",
+                "prompt": "test",
+                "resolution": "720p",
+                "duration": 5,
+            }
             return httpx.Response(200, json={"id": "job-123", "status": "pending"})
         if request.url.path == "/v1/videos/models":
             return httpx.Response(200, json={"data": []})
-        assert request.url.path == "/v1/videos/job-123"
-        return httpx.Response(200, json={"status": "completed"})
+        if request.url.path == "/v1/videos/job-123":
+            return httpx.Response(200, json={"status": "completed"})
+        assert request.url.path == "/v1/videos/job-123/content"
+        return httpx.Response(200, content=b"fake-mp4")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
         adapter = ProxyVideoAdapter("fake", client, allow_submission=True)
         assert await adapter.list_models() == {"data": []}
-        job = await adapter.create_text_to_video("test", "runway/gen-4.5")
+        job = await adapter.create_text_to_video(
+            "test", "bytedance/seedance-2.6", duration=5
+        )
         assert (await adapter.get_task(job["id"]))["status"] == "completed"
+        assert await adapter.get_content(job["id"]) == b"fake-mp4"
 
 
 @pytest.mark.asyncio
@@ -41,3 +55,10 @@ async def test_error_redaction():
         with pytest.raises(ProxyVideoError, match="HTTP 401") as exc:
             await adapter.list_models()
         assert "fake-secret" not in str(exc.value)
+
+
+@pytest.mark.asyncio
+async def test_invalid_task_id_rejected():
+    adapter = ProxyVideoAdapter("fake")
+    with pytest.raises(ValueError):
+        await adapter.get_task("../other")
