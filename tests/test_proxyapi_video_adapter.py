@@ -33,7 +33,7 @@ async def test_documented_video_flow_and_content():
         if request.url.path == "/v1/videos/models":
             return httpx.Response(200, json={"data": []})
         if request.url.path == "/v1/videos/job-123":
-            return httpx.Response(200, json={"status": "completed"})
+            return httpx.Response(200, json={"id": "job-123", "status": "completed"})
         assert request.url.path == "/v1/videos/job-123/content"
         return httpx.Response(200, content=b"fake-mp4")
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
@@ -155,3 +155,27 @@ async def test_proxyapi_exact_limit_body_is_accepted(monkeypatch):
     )) as client:
         adapter = ProxyVideoAdapter("fake", client)
         assert await adapter.get_content("job-123") == b"1234"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("raw", "expected"), [
+    ("pending", "submitted"),
+    ("in_progress", "running"),
+    ("completed", "completed"),
+    ("failed", "failed"),
+])
+async def test_documented_provider_status_mapping(raw, expected):
+    async def handler(request):
+        return httpx.Response(200, json={"id": "job-123", "status": raw})
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        result = await ProxyVideoAdapter("fake", client).get_task("job-123")
+    assert result["status"] == expected
+
+
+@pytest.mark.asyncio
+async def test_unknown_provider_status_rejected():
+    async with httpx.AsyncClient(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"id": "job-123", "status": "queued-ish"})
+    )) as client:
+        with pytest.raises(ProxyVideoError, match="Unknown provider task status"):
+            await ProxyVideoAdapter("fake", client).get_task("job-123")
