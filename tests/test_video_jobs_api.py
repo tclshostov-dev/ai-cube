@@ -246,3 +246,45 @@ def test_execution_reservation_limit_validation(monkeypatch, tmp_path):
     response = client.get("/api/video/execution/reservations", headers=owner,
                           params={"limit": "not-an-integer"})
     assert response.status_code == 422
+
+def test_execution_outcome_and_reconciliation_are_owner_audited(monkeypatch, tmp_path):
+    from app import video_execution_store
+
+    job = create_job(monkeypatch, tmp_path).json()
+    owner = owner_headers(monkeypatch)
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner).status_code == 200
+    assert video_execution_store.reserve(job["id"])
+    unknown = client.post(f"/api/video/execution/{job['id']}/outcome-unknown",
+                          headers=owner, json={"note": "Connection lost after request"})
+    assert unknown.status_code == 200
+    assert unknown.json()["events"][-1]["event_type"] == "outcome_unknown"
+
+    found = client.post(f"/api/video/execution/{job['id']}/reconcile", headers=owner,
+                        json={"resolution": "provider_task_found",
+                              "provider_task_id": "provider-task-123"})
+    assert found.status_code == 200
+    assert found.json()["events"][-1]["provider_task_id"] == "provider-task-123"
+    assert video_execution_store.reserve(job["id"]) is None
+
+    events = client.get(f"/api/video/execution/{job['id']}/events", headers=owner)
+    assert [e["event_type"] for e in events.json()["events"]] == [
+        "outcome_unknown", "provider_task_found"
+    ]
+    assert client.get("/api/video/execution/reconciliation", headers=owner).status_code == 200
+
+
+def test_reconciliation_rejects_invalid_resolution_and_non_owner(monkeypatch, tmp_path):
+    from app import video_execution_store
+
+    job = create_job(monkeypatch, tmp_path).json()
+    owner = owner_headers(monkeypatch)
+    assert client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner).status_code == 200
+    video_execution_store.reserve(job["id"])
+    assert client.post(f"/api/video/execution/{job['id']}/reconcile",
+                       headers=HEADERS, json={"resolution": "retry"}).status_code == 403
+    invalid = client.post(f"/api/video/execution/{job['id']}/reconcile", headers=owner,
+                          json={"resolution": "retry"})
+    assert invalid.status_code == 422
+    missing_id = client.post(f"/api/video/execution/{job['id']}/reconcile", headers=owner,
+                              json={"resolution": "provider_task_found"})
+    assert missing_id.status_code == 422
