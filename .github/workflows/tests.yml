@@ -5,9 +5,11 @@ on:
     branches:
       - integration/khetra-foundation
       - feature/backend-auth-hardening
+      - feature/runway-video-adapter
   pull_request:
     branches:
       - integration/khetra-foundation
+      - feature/backend-auth-hardening
 
 jobs:
   test:

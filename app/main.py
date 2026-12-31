@@ -10,7 +10,11 @@ from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyA
 from app.rooms import list_rooms, suggest_room, ROOMS
 from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate,
                                   HandoffStatusUpdate, SessionCreate, KnowledgeCreate, KnowledgeVersionCreate)
-from app import workspace_store, handoff_store, auth_store, knowledge_store
+from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store, video_execution_store
+from app.video_models import VideoJobCreate
+from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
+from app.video_capabilities import ProviderCatalogSnapshot
+from app.video_polling import sync_video_job
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -278,3 +282,162 @@ async def chat(request: ChatRequest, authorization: str | None = Header(default=
         return {"reply": result.text}
     except GatewayError as exc:
         raise HTTPException(status_code=502, detail="Could not get a valid response from AI") from exc
+
+
+@app.get("/api/video/models/proxyapi")
+async def proxyapi_video_models(authorization: str | None = Header(default=None)):
+    settings = require_internal_api_token(authorization)
+    if not settings.proxyapi_key:
+        raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
+    try:
+        catalog = await ProxyVideoAdapter(api_key=settings.proxyapi_key).list_models()
+    except ProxyVideoError as exc:
+        raise HTTPException(status_code=502, detail="Could not retrieve ProxyAPI video catalog") from exc
+    snapshot = ProviderCatalogSnapshot(
+        provider="proxyapi", schema_status="unmapped", models=[], raw_catalog=catalog
+    )
+    return snapshot.model_dump()
+
+class VideoExecutionNote(BaseModel):
+    note: str = Field(default="", max_length=1000)
+
+
+class VideoExecutionReconciliation(BaseModel):
+    resolution: str = Field(min_length=1, max_length=64)
+    provider_task_id: str | None = Field(default=None, max_length=128)
+    note: str = Field(default="", max_length=1000)
+
+
+def require_video_owner(authorization):
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
+    return session
+
+
+@app.post("/api/video/execution/{job_id}/outcome-unknown")
+def mark_video_execution_unknown(job_id: str, request: VideoExecutionNote,
+                                 authorization: str | None = Header(default=None)):
+    owner = require_video_owner(authorization)
+    try:
+        result = video_execution_store.record_outcome_unknown(job_id, owner["user_id"], request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": result}
+
+
+@app.post("/api/video/execution/{job_id}/reconcile")
+def reconcile_video_execution(job_id: str, request: VideoExecutionReconciliation,
+                              authorization: str | None = Header(default=None)):
+    owner = require_video_owner(authorization)
+    try:
+        result = video_execution_store.reconcile(
+            job_id, request.resolution, owner["user_id"],
+            request.provider_task_id, request.note
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": result}
+
+
+@app.get("/api/video/execution/{job_id}/events")
+def get_video_execution_events(job_id: str,
+                                authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    if video_execution_store.get_reservation(job_id) is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": video_execution_store.get_events(job_id)}
+
+
+@app.get("/api/video/execution/reconciliation")
+def list_video_execution_reconciliation(limit: int = 50,
+                                         authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    try:
+        return {"items": video_execution_store.list_reconciliation(limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/video/execution/reservations")
+def list_video_execution_reservations(limit: int = 50,
+                                      authorization: str | None = Header(default=None)):
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
+    try:
+        return {"reservations": video_execution_store.list_reservations(limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/api/video/jobs")
+def create_video_job(request: VideoJobCreate, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        result = video_jobs_store.create_video_job(
+            request.provider, request.prompt, request.model, request.duration_seconds,
+            request.aspect_ratio, request.project_id,
+            request.resolution, request.generate_audio
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Project not found")
+    return result
+
+
+@app.get("/api/video/jobs")
+def list_video_jobs(status: str | None = None, limit: int = 50,
+                    authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    try:
+        return {"jobs": video_jobs_store.list_video_jobs(status=status, limit=limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.get("/api/video/jobs/{job_id}")
+def get_video_job(job_id: str, authorization: str | None = Header(default=None)):
+    require_internal_api_token(authorization)
+    result = video_jobs_store.get_video_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
+
+@app.post("/api/video/jobs/{job_id}/sync")
+async def sync_video_job_status(job_id: str, authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    settings = Settings.from_env()
+    if not settings.proxyapi_key:
+        raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
+    try:
+        result = await sync_video_job(job_id, settings.proxyapi_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ProxyVideoError as exc:
+        raise HTTPException(status_code=502, detail="Could not synchronize provider video status") from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
+
+
+@app.post("/api/video/jobs/{job_id}/approve")
+def approve_video_job(job_id: str, authorization: str | None = Header(default=None)):
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
+    try:
+        result = video_jobs_store.approve_video_job(job_id, actor_id=session["user_id"])
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
