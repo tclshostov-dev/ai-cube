@@ -177,3 +177,26 @@ def complete_video_job(job_id, provider_task_id, output_path):
         if changed.rowcount != 1:
             raise ValueError("Video job is not eligible for completion")
         return _serialize(db.execute("SELECT * FROM video_jobs WHERE id=?",(job_id,)).fetchone())
+
+
+def update_provider_status(job_id, provider_task_id, status, error_code=None):
+    """Apply only monotonic provider status updates to a matching submitted job."""
+    if status not in {"running", "failed"}:
+        raise ValueError("Unsupported provider status")
+    if error_code is not None and (not isinstance(error_code, str) or len(error_code) > 128):
+        raise ValueError("Invalid provider error code")
+    initialize_video_jobs_store()
+    with workspace_store._connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        changed = db.execute("""UPDATE video_jobs SET status=?,error_code=?,updated_at=?
+            WHERE id=? AND provider_task_id=? AND status IN ('submitted','running')""",
+            (status,error_code,_now(),job_id,provider_task_id))
+        if changed.rowcount != 1:
+            row=db.execute("SELECT status FROM video_jobs WHERE id=? AND provider_task_id=?",
+                           (job_id,provider_task_id)).fetchone()
+            if row is None:
+                raise ValueError("Video job/provider task mismatch")
+            if row["status"] == status:
+                return _serialize(db.execute("SELECT * FROM video_jobs WHERE id=?",(job_id,)).fetchone())
+            raise ValueError("Video job is not eligible for provider status update")
+        return _serialize(db.execute("SELECT * FROM video_jobs WHERE id=?",(job_id,)).fetchone())
