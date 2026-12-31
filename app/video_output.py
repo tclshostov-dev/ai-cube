@@ -28,6 +28,12 @@ async def retrieve_mp4(job_id, get_content, directory):
             stream.flush()
             os.fsync(stream.fileno())
         os.link(temporary, target)
+        try:
+            completed = jobs.complete_video_job(job_id, job["provider_task_id"], str(target))
+        except Exception:
+            target.unlink(missing_ok=True)
+            raise
     finally:
         os.unlink(temporary)
-    return {"path": str(target), "bytes": len(content), "validation": "container_signature_only"}
+    return {"path": str(target), "bytes": len(content), "validation": "container_signature_only",
+            "job_status": completed["status"]}
