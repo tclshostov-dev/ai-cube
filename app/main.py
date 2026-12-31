@@ -297,6 +297,69 @@ async def proxyapi_video_models(authorization: str | None = Header(default=None)
     )
     return snapshot.model_dump()
 
+class VideoExecutionNote(BaseModel):
+    note: str = Field(default="", max_length=1000)
+
+
+class VideoExecutionReconciliation(BaseModel):
+    resolution: str = Field(min_length=1, max_length=64)
+    provider_task_id: str | None = Field(default=None, max_length=128)
+    note: str = Field(default="", max_length=1000)
+
+
+def require_video_owner(authorization):
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
+    return session
+
+
+@app.post("/api/video/execution/{job_id}/outcome-unknown")
+def mark_video_execution_unknown(job_id: str, request: VideoExecutionNote,
+                                 authorization: str | None = Header(default=None)):
+    owner = require_video_owner(authorization)
+    result = video_execution_store.record_outcome_unknown(job_id, owner["user_id"], request.note)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": result}
+
+
+@app.post("/api/video/execution/{job_id}/reconcile")
+def reconcile_video_execution(job_id: str, request: VideoExecutionReconciliation,
+                              authorization: str | None = Header(default=None)):
+    owner = require_video_owner(authorization)
+    try:
+        result = video_execution_store.reconcile(
+            job_id, request.resolution, owner["user_id"],
+            request.provider_task_id, request.note
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if result is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": result}
+
+
+@app.get("/api/video/execution/{job_id}/events")
+def get_video_execution_events(job_id: str,
+                                authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    if video_execution_store.get_reservation(job_id) is None:
+        raise HTTPException(status_code=404, detail="Execution reservation not found")
+    return {"events": video_execution_store.get_events(job_id)}
+
+
+@app.get("/api/video/execution/reconciliation")
+def list_video_execution_reconciliation(limit: int = 50,
+                                         authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    try:
+        return {"items": video_execution_store.list_reconciliation(limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
 @app.get("/api/video/execution/reservations")
 def list_video_execution_reservations(limit: int = 50,
                                       authorization: str | None = Header(default=None)):
