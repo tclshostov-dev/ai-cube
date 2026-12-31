@@ -218,3 +218,31 @@ def test_service_token_cannot_approve_video_job(monkeypatch, tmp_path):
             "SELECT COUNT(*) AS count FROM video_job_approvals WHERE job_id = ?", (job["id"],)
         ).fetchone()["count"]
     assert count == 0
+
+def test_execution_reservations_are_owner_only_and_read_only(monkeypatch, tmp_path):
+    from app import video_execution_store
+
+    job = create_job(monkeypatch, tmp_path).json()
+    assert client.get("/api/video/execution/reservations", headers=HEADERS).status_code == 403
+    owner = owner_headers(monkeypatch)
+    assert client.get("/api/video/execution/reservations", headers=owner).json() == {"reservations": []}
+    approved = client.post(f"/api/video/jobs/{job['id']}/approve", headers=owner)
+    assert approved.status_code == 200
+    attempt = video_execution_store.reserve(job["id"])
+    assert attempt
+    response = client.get("/api/video/execution/reservations", headers=owner)
+    assert response.status_code == 200
+    item = response.json()["reservations"][0]
+    assert item["job_id"] == job["id"]
+    assert item["attempt_id"] == attempt
+    assert item["provider_task_id"] is None
+    assert item["status"] == "approved"
+    assert video_execution_store.reserve(job["id"]) is None
+
+
+def test_execution_reservation_limit_validation(monkeypatch, tmp_path):
+    setup(monkeypatch, tmp_path)
+    owner = owner_headers(monkeypatch)
+    response = client.get("/api/video/execution/reservations", headers=owner,
+                          params={"limit": "not-an-integer"})
+    assert response.status_code == 422
