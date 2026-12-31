@@ -159,3 +159,21 @@ def approve_video_job(job_id, actor_id):
         )
         updated = connection.execute("SELECT * FROM video_jobs WHERE id = ?", (job_id,)).fetchone()
     return _serialize(updated)
+
+
+def complete_video_job(job_id, provider_task_id, output_path):
+    """Atomically mark a matching submitted job as completed with a local artifact path."""
+    if not isinstance(provider_task_id, str) or not provider_task_id.strip():
+        raise ValueError("Provider task ID is required")
+    if not isinstance(output_path, str) or not output_path.strip() or len(output_path) > 500:
+        raise ValueError("Invalid output path")
+    initialize_video_jobs_store()
+    with workspace_store._connection() as db:
+        db.execute("BEGIN IMMEDIATE")
+        changed = db.execute("""UPDATE video_jobs SET status='succeeded',
+            output_url=?,updated_at=? WHERE id=? AND provider_task_id=?
+            AND status IN ('submitted','running')""",
+            (output_path,_now(),job_id,provider_task_id))
+        if changed.rowcount != 1:
+            raise ValueError("Video job is not eligible for completion")
+        return _serialize(db.execute("SELECT * FROM video_jobs WHERE id=?",(job_id,)).fetchone())
