@@ -91,7 +91,16 @@ class ProxyVideoAdapter:
     async def get_task(self, task_id):
         if not isinstance(task_id, str) or not TASK_ID_PATTERN.fullmatch(task_id):
             raise ValueError("Invalid task ID")
-        return await self._json("GET", f"/videos/{task_id}")
+        result = await self._json("GET", f"/videos/{task_id}")
+        if not isinstance(result, dict) or result.get("id") != task_id:
+            raise ProxyVideoError("Unexpected task status response")
+        raw_status = result.get("status")
+        mapping = {"pending": "submitted", "in_progress": "running",
+                   "completed": "completed", "failed": "failed"}
+        if raw_status not in mapping:
+            raise ProxyVideoError("Unknown provider task status")
+        return {"id": task_id, "status": mapping[raw_status],
+                "error_code": "provider_failed" if raw_status == "failed" else None}
 
     async def get_content(self, task_id):
         if not isinstance(task_id, str) or not TASK_ID_PATTERN.fullmatch(task_id):
