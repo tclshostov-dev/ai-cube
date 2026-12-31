@@ -10,7 +10,7 @@ from app.model_gateway import GatewayError, GatewayRequest, ModelGateway, ProxyA
 from app.rooms import list_rooms, suggest_room, ROOMS
 from app.workspace_models import (ProjectCreate, TaskCreate, TaskStatusUpdate, HandoffCreate,
                                   HandoffStatusUpdate, SessionCreate, KnowledgeCreate, KnowledgeVersionCreate)
-from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store
+from app import workspace_store, handoff_store, auth_store, knowledge_store, video_jobs_store, video_execution_store
 from app.video_models import VideoJobCreate
 from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
 from app.video_capabilities import ProviderCatalogSnapshot
@@ -296,6 +296,19 @@ async def proxyapi_video_models(authorization: str | None = Header(default=None)
         provider="proxyapi", schema_status="unmapped", models=[], raw_catalog=catalog
     )
     return snapshot.model_dump()
+
+@app.get("/api/video/execution/reservations")
+def list_video_execution_reservations(limit: int = 50,
+                                      authorization: str | None = Header(default=None)):
+    token = _bearer_token(authorization)
+    session = auth_store.get_session(token) if token else None
+    if not session or session.get("role") != "owner":
+        raise HTTPException(status_code=403, detail="Owner session required")
+    try:
+        return {"reservations": video_execution_store.list_reservations(limit)}
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
 
 @app.post("/api/video/jobs")
 def create_video_job(request: VideoJobCreate, authorization: str | None = Header(default=None)):
