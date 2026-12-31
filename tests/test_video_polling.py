@@ -69,7 +69,7 @@ async def test_sync_rejects_unknown_provider_status(tmp_path, monkeypatch):
 @pytest.mark.asyncio
 async def test_sync_completed_downloads_and_finalizes(tmp_path, monkeypatch):
     job = _submitted_job(tmp_path, monkeypatch)
-    payload = b"\\x00\\x00\\x00\\x10ftypisom\\x00\\x00\\x00\\x00"
+    payload = bytes.fromhex("000000106674797069736f6d00000000")
     async def handler(request):
         if request.url.path == "/v1/videos/task-123":
             return httpx.Response(200, json={"id": "task-123", "status": "completed"})
