@@ -319,7 +319,10 @@ def require_video_owner(authorization):
 def mark_video_execution_unknown(job_id: str, request: VideoExecutionNote,
                                  authorization: str | None = Header(default=None)):
     owner = require_video_owner(authorization)
-    result = video_execution_store.record_outcome_unknown(job_id, owner["user_id"], request.note)
+    try:
+        result = video_execution_store.record_outcome_unknown(job_id, owner["user_id"], request.note)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Execution reservation not found")
     return {"events": result}
