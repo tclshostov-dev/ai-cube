@@ -43,3 +43,17 @@ def get_reservation(job_id):
         row = db.execute("SELECT * FROM video_execution_reservations WHERE job_id = ?",
                          (job_id,)).fetchone()
         return dict(row) if row else None
+
+def list_reservations(limit=50):
+    """Return bounded local reservations for owner reconciliation."""
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise ValueError("Limit must be an integer")
+    limit = max(1, min(limit, 100))
+    initialize()
+    with workspace_store._connection() as db:
+        rows = db.execute("""SELECT r.job_id, r.attempt_id, r.reserved_at,
+            j.provider, j.model, j.status, j.provider_task_id, j.updated_at
+            FROM video_execution_reservations r
+            JOIN video_jobs j ON j.id = r.job_id
+            ORDER BY r.reserved_at DESC LIMIT ?""", (limit,)).fetchall()
+    return [dict(row) for row in rows]
