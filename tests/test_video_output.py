@@ -21,6 +21,8 @@ def test_retrieve(tmp_path, monkeypatch):
     result = asyncio.run(video_output.retrieve_mp4(job["id"], content, tmp_path))
     assert (tmp_path / (job["id"] + ".mp4")).read_bytes() == payload
     assert result["validation"] == "container_signature_only"
+    assert result["job_status"] == "succeeded"
+    assert jobs.get_video_job(job["id"])["output_url"] == result["path"]
     with pytest.raises(FileExistsError):
         asyncio.run(video_output.retrieve_mp4(job["id"], content, tmp_path))
     assert not list(tmp_path.glob("*.part"))
