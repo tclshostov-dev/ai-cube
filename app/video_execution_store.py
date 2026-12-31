@@ -91,6 +91,10 @@ def record_outcome_unknown(job_id, actor_id, note=""):
                          (job_id,)).fetchone()
         if row is None:
             return None
+        if db.execute("""SELECT 1 FROM video_execution_events WHERE job_id = ?
+            AND event_type IN ('provider_task_found', 'confirmed_not_submitted')""",
+            (job_id,)).fetchone():
+            raise ValueError("Execution attempt is already reconciled")
         db.execute("""INSERT INTO video_execution_events
             (id, job_id, attempt_id, event_type, note, actor_id, created_at)
             VALUES (?, ?, ?, 'outcome_unknown', ?, ?, ?)""",
@@ -119,6 +123,10 @@ def reconcile(job_id, resolution, actor_id, provider_task_id=None, note=""):
                          (job_id,)).fetchone()
         if row is None:
             return None
+        if db.execute("""SELECT 1 FROM video_execution_events WHERE job_id = ?
+            AND event_type IN ('provider_task_found', 'confirmed_not_submitted')""",
+            (job_id,)).fetchone():
+            raise ValueError("Execution attempt is already reconciled")
         latest = db.execute("""SELECT event_type FROM video_execution_events
             WHERE job_id = ? ORDER BY created_at DESC, id DESC LIMIT 1""", (job_id,)).fetchone()
         if not latest or latest["event_type"] != "outcome_unknown":
