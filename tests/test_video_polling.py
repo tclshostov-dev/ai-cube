@@ -64,3 +64,26 @@ async def test_sync_rejects_unknown_provider_status(tmp_path, monkeypatch):
                 await sync_video_job(job["id"], "fake", tmp_path)
         finally:
             video_polling.ProxyVideoAdapter = original
+
+
+@pytest.mark.asyncio
+async def test_sync_completed_downloads_and_finalizes(tmp_path, monkeypatch):
+    job = _submitted_job(tmp_path, monkeypatch)
+    payload = b"\\x00\\x00\\x00\\x10ftypisom\\x00\\x00\\x00\\x00"
+    async def handler(request):
+        if request.url.path == "/v1/videos/task-123":
+            return httpx.Response(200, json={"id": "task-123", "status": "completed"})
+        if request.url.path == "/v1/videos/task-123/content":
+            return httpx.Response(200, content=payload)
+        raise AssertionError(request.url.path)
+    from app import video_polling
+    original = video_polling.ProxyVideoAdapter
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        video_polling.ProxyVideoAdapter = lambda api_key: original(api_key, client)
+        try:
+            result = await sync_video_job(job["id"], "fake", tmp_path)
+        finally:
+            video_polling.ProxyVideoAdapter = original
+    assert result["job_status"] == "succeeded"
+    assert (tmp_path / (job["id"] + ".mp4")).read_bytes() == payload
+    assert jobs.get_video_job(job["id"])["status"] == "succeeded"
