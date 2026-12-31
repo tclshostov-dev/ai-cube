@@ -14,6 +14,7 @@ from app import workspace_store, handoff_store, auth_store, knowledge_store, vid
 from app.video_models import VideoJobCreate
 from app.adapters.video.proxyapi_adapter import ProxyVideoAdapter, ProxyVideoError
 from app.video_capabilities import ProviderCatalogSnapshot
+from app.video_polling import sync_video_job
 
 app = FastAPI(title="KHETRA API", version="0.9.0")
 
@@ -406,6 +407,22 @@ def list_video_jobs(status: str | None = None, limit: int = 50,
 def get_video_job(job_id: str, authorization: str | None = Header(default=None)):
     require_internal_api_token(authorization)
     result = video_jobs_store.get_video_job(job_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Video job not found")
+    return result
+
+@app.post("/api/video/jobs/{job_id}/sync")
+async def sync_video_job_status(job_id: str, authorization: str | None = Header(default=None)):
+    require_video_owner(authorization)
+    settings = Settings.from_env()
+    if not settings.proxyapi_key:
+        raise HTTPException(status_code=503, detail="ProxyAPI key is not configured")
+    try:
+        result = await sync_video_job(job_id, settings.proxyapi_key)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ProxyVideoError as exc:
+        raise HTTPException(status_code=502, detail="Could not synchronize provider video status") from exc
     if result is None:
         raise HTTPException(status_code=404, detail="Video job not found")
     return result
