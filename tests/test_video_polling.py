@@ -21,8 +21,14 @@ async def test_sync_running_status(tmp_path, monkeypatch):
     job = _submitted_job(tmp_path, monkeypatch)
     async def handler(request):
         return httpx.Response(200, json={"id": "task-123", "status": "in_progress"})
+    from app import video_polling
+    original = video_polling.ProxyVideoAdapter
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        result = await sync_video_job(job["id"], "fake", tmp_path)
+        video_polling.ProxyVideoAdapter = lambda api_key: original(api_key, client)
+        try:
+            result = await sync_video_job(job["id"], "fake", tmp_path)
+        finally:
+            video_polling.ProxyVideoAdapter = original
     assert result["status"] == "running"
 
 
